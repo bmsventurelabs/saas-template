@@ -10,6 +10,11 @@
     "typecheck": "turbo typecheck"
   },
   "devDependencies": {
+    "@auth/core": "0.37.0",
+    "@convex-dev/auth": "^0.0.92",
+    "@convex-dev/resend": "^0.2.4",
+    "convex": "1.38.0",
+    "lucia": "^3.2.2",
     "prettier": "^3.8.1",
     "prettier-plugin-tailwindcss": "^0.7.2",
     "turbo": "^2.8.17",

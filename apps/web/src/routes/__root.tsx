@@ -1,6 +1,12 @@
 import { HeadContent, Scripts, createRootRoute } from "@tanstack/react-router"
+import { TooltipProvider } from "@workspace/ui/components/tooltip"
 
 import appCss from "@workspace/ui/globals.css?url"
+import { ConvexAuthProvider } from "@convex-dev/auth/react"
+import { ConvexReactClient } from "convex/react"
+import { Toaster } from "@workspace/ui/components/sonner"
+
+const convex = new ConvexReactClient(import.meta.env.VITE_CONVEX_URL as string)
 
 export const Route = createRootRoute({
   head: () => ({
@@ -39,7 +45,10 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
       </head>
       <body>
-        {children}
+        <ConvexAuthProvider client={convex}>
+          <TooltipProvider>{children}</TooltipProvider>
+        </ConvexAuthProvider>
+        <Toaster />
         <Scripts />
       </body>
     </html>
