@@ -17,10 +17,31 @@ export const viewer = query({
       imageUrl = (await ctx.storage.getUrl(imageUrl)) || undefined;
     }
 
+    let role: "owner" | "admin" | "editor" | "viewer" | undefined = undefined;
+    if (user.organizationId) {
+      const membership = await ctx.db
+        .query("memberships")
+        .withIndex("by_userId_organizationId", (q) =>
+          q.eq("userId", userId).eq("organizationId", user.organizationId!)
+        )
+        .unique();
+      if (membership) {
+        role = membership.role;
+      }
+    }
+
     return {
       ...user,
       image: imageUrl,
+      role,
     };
+  },
+});
+
+export const getUserById = internalQuery({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    return await ctx.db.get(args.userId);
   },
 });
 

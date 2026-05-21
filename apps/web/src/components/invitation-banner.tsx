@@ -48,7 +48,7 @@ export function InvitationBanner() {
         return (
           <div
             key={inv._id}
-            className="max-w-7xl mx-auto w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-card/65 backdrop-blur-xs border border-primary/15 shadow-sm transition-all duration-300 hover:shadow-md hover:border-primary/25"
+            className="max-w-7xl mx-auto w-full flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-card/65 backdrop-blur-xs shadow-sm transition-all duration-300 hover:shadow-md"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary border border-primary/20 shadow-xs animate-pulse">

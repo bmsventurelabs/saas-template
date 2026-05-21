@@ -13,12 +13,15 @@
     "@auth/core": "0.37.0",
     "@convex-dev/auth": "^0.0.92",
     "@convex-dev/resend": "^0.2.4",
+    "@edge-runtime/vm": "^5.0.0",
     "convex": "1.38.0",
+    "convex-test": "^0.0.53",
     "lucia": "^3.2.2",
     "prettier": "^3.8.1",
     "prettier-plugin-tailwindcss": "^0.7.2",
     "turbo": "^2.8.17",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "vitest": "^4.1.7"
   },
   "packageManager": "pnpm@9.15.9",
   "engines": {

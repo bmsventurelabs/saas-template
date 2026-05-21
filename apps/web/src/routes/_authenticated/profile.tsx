@@ -253,9 +253,9 @@ function ProfilePage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-8 p-1">
+    <div className="w-full mx-auto max-w-4xl space-y-8 p-1">
       {/* Header Panel */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl border bg-card p-6 shadow-sm">
+      <div className="w-full flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl bg-card p-6 shadow-sm">
         <div className="flex items-center gap-4">
           <div className="relative group">
             <Avatar className="h-16 w-16 border-2 border-primary/20 ring-offset-background group-hover:opacity-85 transition-opacity">
@@ -318,7 +318,7 @@ function ProfilePage() {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleProfileSubmit} className="space-y-6">
-                  <div className="flex flex-col items-center justify-center p-4 border rounded-xl bg-muted/10 border-dashed border-muted-foreground/20">
+                  <div className="flex flex-col items-center justify-center gap-3 border rounded-2xl border-dashed border-muted-foreground/20 p-2">
                     <div className="relative group mb-3">
                       <Avatar className="h-24 w-24 border-4 border-background shadow-md">
                         <AvatarImage src={avatarPreview || user.image} alt={user.firstName} />

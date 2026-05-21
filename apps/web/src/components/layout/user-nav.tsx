@@ -29,20 +29,18 @@ export function UserNav() {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger
-        render={
-          <Button
-            variant="ghost"
-            className="relative h-9 w-9 rounded-full cursor-pointer ring-offset-background transition-all duration-200 hover:scale-105 active:scale-95 p-0 bg-transparent hover:bg-transparent"
-          >
-            <Avatar className="h-9 w-9 ring-1 ring-border/50 shadow-xs">
-              <AvatarImage src={user.image} alt={user.firstName} />
-              <AvatarFallback>{initials}</AvatarFallback>
-            </Avatar>
-            <span className="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-background shadow-xs" />
-          </Button>
-        }
-      />
+      <DropdownMenuTrigger render={
+        <Button
+          variant="ghost"
+          className="relative h-9 w-9 rounded-full cursor-pointer ring-offset-background transition-all duration-200 hover:scale-105 active:scale-95 p-0 bg-transparent hover:bg-transparent"
+        >
+          <Avatar className="h-9 w-9 ring-1 ring-border/50 shadow-xs">
+            <AvatarImage src={user.image} alt={user.firstName} />
+            <AvatarFallback>{initials}</AvatarFallback>
+          </Avatar>
+          <span className="absolute bottom-0 right-0 block h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-background shadow-xs" />
+        </Button>
+      } />
       <DropdownMenuContent className="w-56 mt-1.5 shadow-md border-border/60" align="end">
         <DropdownMenuGroup>
           <DropdownMenuLabel className="font-normal px-2.5 py-2">

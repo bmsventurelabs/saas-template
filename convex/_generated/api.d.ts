@@ -10,6 +10,9 @@
 
 import type * as auth from "../auth.js";
 import type * as authActions from "../authActions.js";
+import type * as billing_config from "../billing/config.js";
+import type * as billing_functions from "../billing/functions.js";
+import type * as billing_helpers from "../billing/helpers.js";
 import type * as emails from "../emails.js";
 import type * as http from "../http.js";
 import type * as invitations from "../invitations.js";
@@ -25,6 +28,9 @@ import type {
 declare const fullApi: ApiFromModules<{
   auth: typeof auth;
   authActions: typeof authActions;
+  "billing/config": typeof billing_config;
+  "billing/functions": typeof billing_functions;
+  "billing/helpers": typeof billing_helpers;
   emails: typeof emails;
   http: typeof http;
   invitations: typeof invitations;

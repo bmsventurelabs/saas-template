@@ -128,7 +128,7 @@ function OnboardingPage() {
 
   return (
     <div className="flex min-h-svh p-6 items-center justify-center">
-      <div className="flex max-w-md w-full flex-col gap-6 text-sm leading-loose border p-8 rounded-2xl shadow-lg bg-card">
+      <div className="flex max-w-md w-full flex-col gap-6 text-sm leading-loose p-8 rounded-2xl shadow-lg bg-card">
         <div className="space-y-5">
           {/* Pending Invitations Section */}
           {invitations && invitations.length > 0 && (

@@ -1,6 +1,7 @@
 import { query, mutation } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { initializeBilling } from "./billing/helpers";
 
 export const create = mutation({
   args: { name: v.string(), logoUrl: v.optional(v.string()) },
@@ -20,6 +21,8 @@ export const create = mutation({
       organizationId: orgId,
       role: "owner",
     });
+
+    await initializeBilling(ctx, orgId);
     
     await ctx.db.patch(userId, { organizationId: orgId });
     

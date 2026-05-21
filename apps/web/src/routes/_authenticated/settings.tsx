@@ -14,12 +14,14 @@ import {
   X,
   Loader2,
   UserPlus,
-  Trash2,
   ShieldCheck,
-  ArrowRight,
   Sparkles,
   Lock,
-  Mail
+  Check,
+  Zap,
+  Coins,
+  Clock,
+  ArrowRight
 } from "lucide-react"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@workspace/ui/components/card"
@@ -30,13 +32,49 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@workspace/ui/componen
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table"
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui/components/avatar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@workspace/ui/components/dialog"
+import { PlanLimitBanner } from "../../components/plan-limit-banner"
+import { usePermission } from "../../hooks/use-permission"
+import { Guard } from "../../components/guard"
 
 export const Route = createFileRoute("/_authenticated/settings")({
+  validateSearch: (search: Record<string, unknown>): { tab: string } => {
+    return {
+      tab: (search.tab as string) || "general",
+    }
+  },
   component: SettingsPage,
 })
 
+interface FormErrorTextProps {
+  message: string
+  onUpgradeClick?: () => void
+  className?: string
+}
+
+export function FormErrorText({ message, onUpgradeClick, className }: FormErrorTextProps) {
+  const triggerText = "Please upgrade your organization's subscription tier."
+  if (message.includes(triggerText) && onUpgradeClick) {
+    const parts = message.split(triggerText)
+    return (
+      <p className={cn("text-sm font-medium text-destructive", className)}>
+        {parts[0]}
+        <button
+          type="button"
+          onClick={onUpgradeClick}
+          className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-500 underline font-semibold cursor-pointer transition-colors bg-transparent border-0 p-0 inline align-baseline"
+        >
+          {triggerText}
+        </button>
+        {parts[1]}
+      </p>
+    )
+  }
+  return <p className={cn("text-sm font-medium text-destructive", className)}>{message}</p>
+}
+
 function SettingsPage() {
   const viewer = useQuery(api.users.viewer)
+  const { can } = usePermission()
   const orgId = viewer?.organizationId
 
   const org = useQuery(api.organizations.get, orgId ? { id: orgId } : "skip")
@@ -45,14 +83,35 @@ function SettingsPage() {
   const updateOrg = useMutation(api.organizations.update)
   const generateUploadUrl = useMutation(api.organizations.generateUploadUrl)
 
-  const removeTeamMember = useMutation(api.users.removeMember)
   const createInvitation = useMutation(api.invitations.create)
   const revokeInvitation = useMutation(api.invitations.revoke)
   const resendInvitation = useMutation(api.invitations.resendInvite)
   const pendingInvitations = useQuery(api.invitations.listByOrganization, orgId ? { organizationId: orgId } : "skip")
 
+  // Billing Queries & Mutations
+  const billingDetails = useQuery(api.billing.functions.getDetails, orgId ? { organizationId: orgId } : "skip")
+  const changePlan = useMutation(api.billing.functions.changePlan)
+  const purchaseTokens = useMutation(api.billing.functions.purchaseTokens)
+
+  // Billing UI State
+  const [changingPlanId, setChangingPlanId] = useState<string | null>(null)
+  const [selectedPack, setSelectedPack] = useState<any | null>(null)
+  const [cardNumber, setCardNumber] = useState("")
+  const [cardExpiry, setCardExpiry] = useState("")
+  const [cardCvc, setCardCvc] = useState("")
+  const [checkoutProcessing, setCheckoutProcessing] = useState(false)
+
+  // Token Upgrade Multi-step Dialog State
+  const [isTokenUpgradeOpen, setIsTokenUpgradeOpen] = useState(false)
+  const [tokenUpgradeStep, setTokenUpgradeStep] = useState(1) // 1 = Select pack, 2 = Payment, 3 = Success
+
   // Tab State
-  const [activeTab, setActiveTab] = useState("general")
+  const { tab } = Route.useSearch()
+  const navigate = Route.useNavigate()
+  const activeTab = tab || "general"
+  const setActiveTab = (newTab: string) => {
+    navigate({ search: { tab: newTab } })
+  }
 
   // General Settings Form State
   const [orgName, setOrgName] = useState("")
@@ -85,15 +144,20 @@ function SettingsPage() {
     }
   }, [inviteOpen])
 
-  // Loading member removal state per user
-  const [removingUserId, setRemovingUserId] = useState<string | null>(null)
+
 
   // Synchronize db organization state with form
   useEffect(() => {
     if (org) {
       setOrgName(org.name)
+      setLogoFile(null) // Clear logo file when org changes
       if (org.logoUrl) {
         setLogoPreview(org.logoUrl)
+      } else {
+        setLogoPreview(null)
+      }
+      if (fileInputRef.current) {
+        fileInputRef.current.value = ""
       }
     }
   }, [org])
@@ -239,29 +303,29 @@ function SettingsPage() {
     }
   }
 
-  // Handle Remove Member
-  const handleRemoveMember = async (targetUserId: string, targetName: string) => {
-    if (!orgId) return
 
-    if (confirm(`Are you sure you want to remove ${targetName} from the organization?`)) {
-      setRemovingUserId(targetUserId)
-      try {
-        await removeTeamMember({
-          userIdToRemove: targetUserId as any,
-          organizationId: orgId,
-        })
-        toast.success(`Removed ${targetName} from the organization`)
-      } catch (err) {
-        console.error(err)
-        toast.error(err instanceof Error ? err.message : "Failed to remove member")
-      } finally {
-        setRemovingUserId(null)
-      }
+
+  const handleUpgradePlan = async (targetPlanId: string) => {
+    if (!orgId) return
+    setChangingPlanId(targetPlanId)
+    try {
+      const res = await changePlan({
+        organizationId: orgId,
+        planId: targetPlanId,
+      })
+      toast.success(res.message || `Successfully switched plan to ${targetPlanId}`)
+    } catch (err) {
+      console.error(err)
+      toast.error(err instanceof Error ? err.message : "Failed to switch plan")
+    } finally {
+      setChangingPlanId(null)
     }
   }
 
+
+
   return (
-    <div className="flex flex-col gap-6 max-w-5xl mx-auto pb-12">
+    <div className="flex flex-col gap-6 w-full max-w-5xl mx-auto pb-12">
       {/* Page Header */}
       <div className="flex flex-col gap-2">
         <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-muted-foreground bg-clip-text">
@@ -303,73 +367,74 @@ function SettingsPage() {
               </Card>
             ) : (
               <form onSubmit={handleSaveGeneral} className="space-y-6">
-                <Card className="shadow-md border bg-card/60 backdrop-blur-md">
+                <Card className="shadow-md bg-card/60 backdrop-blur-md w-full">
                   <CardHeader>
                     <CardTitle className="text-lg">Organization Profile</CardTitle>
                     <CardDescription>
                       Update your organization name and upload a high-resolution logo.
                     </CardDescription>
+                    {!can("manage_org") && (
+                      <div className="mt-3 flex items-center gap-2 p-3 rounded-xl bg-muted/30 border border-border/40 text-xs text-muted-foreground">
+                        <Lock className="size-3.5 text-muted-foreground/60 shrink-0" />
+                        <span>Organization settings are read-only for your role. Contact an administrator to make changes.</span>
+                      </div>
+                    )}
                   </CardHeader>
                   <CardContent className="space-y-6">
                     {/* Logo Upload Section */}
-                    <div className="flex flex-col gap-3">
-                      <Label className="text-sm font-medium">Organization Logo</Label>
-                      <div className="flex flex-col sm:flex-row items-center gap-6 p-4 border rounded-2xl bg-muted/20">
-                        <div className="relative group flex items-center justify-center size-24 rounded-2xl border bg-background overflow-hidden shadow-inner">
-                          {logoPreview ? (
+                    <div className="space-y-2 flex flex-col items-start">
+                      <Label className="text-xs font-semibold">Organization Logo</Label>
+                      <div
+                        onClick={can("manage_org") ? () => fileInputRef.current?.click() : undefined}
+                        className={cn(
+                          "group relative flex aspect-square w-32 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border/60 bg-muted/15 transition-all duration-200 shadow-sm overflow-hidden",
+                          can("manage_org") ? "cursor-pointer hover:border-primary/50" : "cursor-not-allowed opacity-80"
+                        )}
+                      >
+                        {logoPreview ? (
+                          <>
                             <img
                               src={logoPreview}
-                              alt="Logo preview"
-                              className="size-full object-cover"
+                              alt="Preview"
+                              className="h-full w-full object-cover"
                             />
-                          ) : (
-                            <div className="flex flex-col items-center justify-center text-muted-foreground p-3 text-center">
-                              <Building2 className="size-8 stroke-[1.5]" />
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex flex-col gap-2.5 items-center sm:items-start text-center sm:text-left">
-                          <div className="flex gap-2">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              onClick={() => fileInputRef.current?.click()}
-                              className="h-9 px-4 rounded-xl flex items-center gap-1.5"
-                            >
-                              <Upload className="size-4" />
-                              <span>Upload Logo</span>
-                            </Button>
-                            {(logoFile || org?.logoUrl) && (
-                              <Button
+                            {can("manage_org") && (
+                              <button
                                 type="button"
-                                size="sm"
-                                variant="ghost"
-                                onClick={clearLogo}
-                                className="h-9 px-3 text-destructive hover:bg-destructive/10 rounded-xl"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  clearLogo()
+                                }}
+                                className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-destructive text-white hover:bg-destructive/95 transition-colors shadow-md"
                               >
-                                <X className="size-4" />
-                                <span>Clear</span>
-                              </Button>
+                                <X className="h-4 w-4" />
+                              </button>
                             )}
+                          </>
+                        ) : (
+                          <div className={cn(
+                            "flex flex-col items-center gap-1.5 text-muted-foreground/60 transition-colors",
+                            can("manage_org") && "group-hover:text-primary"
+                          )}>
+                            <Upload className="h-6 w-6 stroke-[1.5]" />
+                            <span className="text-xs font-medium">Upload File</span>
                           </div>
-                          <p className="text-xs text-muted-foreground max-w-[280px]">
-                            Recommended: Square image, PNG or JPG, at least 256x256 pixels. Max size 2MB.
-                          </p>
+                        )}
+                        {can("manage_org") && (
                           <input
+                            id="logo"
                             type="file"
                             ref={fileInputRef}
+                            className="hidden"
                             accept="image/*"
                             onChange={handleLogoChange}
-                            className="hidden"
                           />
-                        </div>
+                        )}
                       </div>
                     </div>
 
                     {/* Org Name Field */}
-                    <div className="space-y-2">
+                    <div className="space-y-2 w-full">
                       <Label htmlFor="org-name" className="text-sm font-medium">Organization Name</Label>
                       <Input
                         id="org-name"
@@ -378,40 +443,58 @@ function SettingsPage() {
                         value={orgName}
                         onChange={(e) => setOrgName(e.target.value)}
                         required
-                        className="max-w-md h-10 px-3 rounded-xl"
+                        disabled={!can("manage_org")}
+                        className="w-full h-10 px-3 rounded-xl"
                       />
                       {generalFieldErrors.orgName && (
                         <p className="text-sm font-medium text-destructive">{generalFieldErrors.orgName}</p>
                       )}
                     </div>
                   </CardContent>
-                  <CardFooter className="border-t px-6 py-4 flex flex-col items-end gap-2 bg-muted/10 rounded-b-2xl w-full">
-                    {generalFormError && (
-                      <p className="text-sm font-medium text-destructive w-full text-right mb-2">{generalFormError}</p>
-                    )}
-                    <Button
-                      type="submit"
-                      disabled={savingGeneral}
-                      className="h-10 px-6 rounded-xl flex items-center gap-1.5 font-medium"
-                    >
-                      {savingGeneral ? (
-                        <>
-                          <Loader2 className="size-4 animate-spin" />
-                          <span>Saving...</span>
-                        </>
-                      ) : (
-                        <span>Save Changes</span>
+                  <Guard permission="manage_org">
+                    <CardFooter className="border-t px-6 py-4 flex flex-col items-end gap-2 bg-muted/10 rounded-b-2xl w-full">
+                      {generalFormError && (
+                        <FormErrorText
+                          message={generalFormError}
+                          onUpgradeClick={() => {
+                            setActiveTab("billing")
+                            setTimeout(() => {
+                              document.getElementById("plans-comparison-grid")?.scrollIntoView({ behavior: "smooth" })
+                            }, 100)
+                          }}
+                          className="w-full text-right mb-2"
+                        />
                       )}
-                    </Button>
-                  </CardFooter>
+                      <Button
+                        type="submit"
+                        disabled={savingGeneral}
+                        className="h-10 px-6 rounded-xl flex items-center gap-1.5 font-medium"
+                      >
+                        {savingGeneral ? (
+                          <>
+                            <Loader2 className="size-4 animate-spin" />
+                            <span>Saving...</span>
+                          </>
+                        ) : (
+                          <span>Save Changes</span>
+                        )}
+                      </Button>
+                    </CardFooter>
+                  </Guard>
                 </Card>
               </form>
             )}
           </TabsContent>
 
           {/* -------------------- TEAM MEMBERS SETTINGS -------------------- */}
-          <TabsContent value="team">
-            <Card className="shadow-md border bg-card/60 backdrop-blur-md">
+          <TabsContent value="team" className="space-y-6">
+            {billingDetails && billingDetails.stats.totalSeatsUsed >= billingDetails.planConfig.features.maxUsers && (
+              <PlanLimitBanner
+                title="Team Member Seat Limit Reached"
+                description={`You have reached the maximum seat capacity of ${billingDetails.planConfig.features.maxUsers} users permitted on the ${billingDetails.planConfig.name}. To invite more team members, please upgrade your organization plan.`}
+              />
+            )}
+            <Card className="shadow-md bg-card/60 backdrop-blur-md pt-6 pb-0">
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="space-y-1">
                   <CardTitle className="text-lg">Team Directory</CardTitle>
@@ -421,88 +504,97 @@ function SettingsPage() {
                 </div>
 
                 {/* Dialog for inviting a new member */}
-                <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
-                  <DialogTrigger render={
-                    <Button size="sm" className="h-9 px-4 rounded-xl flex items-center gap-1.5 font-medium">
+                <Guard permission="manage_invitations">
+                  <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+                    <DialogTrigger render={<Button size="sm" className="h-9 px-4 rounded-xl flex items-center gap-1.5 font-medium" />}>
                       <UserPlus className="size-4" />
                       <span>Invite Member</span>
-                    </Button>
-                  } />
-                  <DialogContent className="max-w-md rounded-3xl p-6 bg-card/95 backdrop-blur-md border border-border/40 shadow-2xl">
-                    <DialogHeader className="gap-1.5">
-                      <DialogTitle className="text-xl font-bold flex items-center gap-2 bg-gradient-to-r from-foreground via-foreground/90 to-muted-foreground bg-clip-text">
-                        <UserPlus className="size-5 text-primary" />
-                        <span>Invite a New Member</span>
-                      </DialogTitle>
-                      <DialogDescription className="text-sm text-muted-foreground">
-                        Send an invitation by email to grant access to this organization.
-                      </DialogDescription>
-                    </DialogHeader>
+                    </DialogTrigger>
+                    <DialogContent className="max-w-md rounded-3xl p-6 bg-card/95 backdrop-blur-md shadow-2xl">
+                      <DialogHeader className="gap-1.5">
+                        <DialogTitle className="text-xl font-bold flex items-center gap-2 bg-gradient-to-r from-foreground via-foreground/90 to-muted-foreground bg-clip-text">
+                          <UserPlus className="size-5 text-primary" />
+                          <span>Invite a New Member</span>
+                        </DialogTitle>
+                        <DialogDescription className="text-sm text-muted-foreground">
+                          Send an invitation by email to grant access to this organization.
+                        </DialogDescription>
+                      </DialogHeader>
 
-                    <form onSubmit={handleInviteSubmit} className="space-y-4 py-3">
-                      <div className="space-y-2">
-                        <Label htmlFor="email" className="text-xs font-semibold">Email Address</Label>
-                        <Input
-                          id="email"
-                          type="email"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="jane.doe@example.com"
-                          required
-                          className="h-10 px-3 rounded-xl bg-background border border-border/40 focus:ring-primary/20"
-                        />
-                        {inviteFieldErrors.email && (
-                          <p className="text-xs font-medium text-destructive">{inviteFieldErrors.email}</p>
-                        )}
-                      </div>
-
-                      <div className="space-y-2">
-                        <Label htmlFor="role" className="text-xs font-semibold">Role</Label>
-                        <select
-                          id="role"
-                          value={role}
-                          onChange={(e) => setRole(e.target.value as any)}
-                          className="flex h-10 w-full rounded-xl border border-border/40 bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        >
-                          <option value="viewer">Viewer</option>
-                          <option value="editor">Editor</option>
-                          <option value="admin">Admin</option>
-                        </select>
-                      </div>
-
-                      {inviteFormError && (
-                        <p className="text-sm font-medium text-destructive">{inviteFormError}</p>
-                      )}
-
-                      <DialogFooter className="pt-4 flex sm:justify-end gap-2 border-t border-border/30">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setInviteOpen(false)}
-                          className="h-9 px-4 rounded-xl cursor-pointer hover:bg-muted/10"
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          size="sm"
-                          disabled={inviting}
-                          className="h-9 px-4 rounded-xl cursor-pointer flex items-center gap-1.5"
-                        >
-                          {inviting ? (
-                            <>
-                              <Loader2 className="size-4 animate-spin" />
-                              <span>Inviting...</span>
-                            </>
-                          ) : (
-                            <span>Send Invitation</span>
+                      <form onSubmit={handleInviteSubmit} className="space-y-4 py-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="email" className="text-xs font-semibold">Email Address</Label>
+                          <Input
+                            id="email"
+                            type="email"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="jane.doe@example.com"
+                            required
+                            className="h-10 px-3 rounded-xl bg-background border border-border/40 focus:ring-primary/20"
+                          />
+                          {inviteFieldErrors.email && (
+                            <p className="text-xs font-medium text-destructive">{inviteFieldErrors.email}</p>
                           )}
-                        </Button>
-                      </DialogFooter>
-                    </form>
-                  </DialogContent>
-                </Dialog>
+                        </div>
+
+                        <div className="space-y-2">
+                          <Label htmlFor="role" className="text-xs font-semibold">Role</Label>
+                          <select
+                            id="role"
+                            value={role}
+                            onChange={(e) => setRole(e.target.value as any)}
+                            className="flex h-10 w-full rounded-xl border border-border/40 bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                          >
+                            <option value="viewer">Viewer</option>
+                            <option value="editor">Editor</option>
+                            <option value="admin">Admin</option>
+                          </select>
+                        </div>
+
+                        {inviteFormError && (
+                          <FormErrorText
+                            message={inviteFormError}
+                            onUpgradeClick={() => {
+                              setInviteOpen(false)
+                              setActiveTab("billing")
+                              setTimeout(() => {
+                                document.getElementById("plans-comparison-grid")?.scrollIntoView({ behavior: "smooth" })
+                              }, 100)
+                            }}
+                          />
+                        )}
+
+                        <DialogFooter className="pt-4 flex sm:justify-end gap-2 border-t border-border/30">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setInviteOpen(false)}
+                            className="h-9 px-4 rounded-xl cursor-pointer hover:bg-muted/10"
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="submit"
+                            size="sm"
+                            disabled={inviting}
+                            className="h-9 px-4 rounded-xl cursor-pointer flex items-center gap-1.5"
+                          >
+                            {inviting ? (
+                              <>
+                                <Loader2 className="size-4 animate-spin" />
+                                <span>Inviting...</span>
+                              </>
+                            ) : (
+                              <span>Send Invitation</span>
+                            )}
+                          </Button>
+                        </DialogFooter>
+                      </form>
+                    </DialogContent>
+                  </Dialog>
+                </Guard>
               </CardHeader>
               <CardContent className="p-0">
                 {members === undefined ? (
@@ -523,7 +615,6 @@ function SettingsPage() {
                           <TableHead>Email</TableHead>
                           <TableHead className="w-[150px]">Role</TableHead>
                           <TableHead className="w-[180px]">Joined Date</TableHead>
-                          <TableHead className="w-[100px] text-right">Actions</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -565,39 +656,18 @@ function SettingsPage() {
                                   <ShieldCheck className={cn(
                                     "size-4",
                                     member.role === "owner" ? "text-amber-500 animate-pulse" :
-                                    member.role === "admin" ? "text-blue-500" :
-                                    member.role === "editor" ? "text-emerald-500" : "text-muted-foreground/80"
+                                      member.role === "admin" ? "text-blue-500" :
+                                        member.role === "editor" ? "text-emerald-500" : "text-muted-foreground/80"
                                   )} />
                                   <span className={cn(
                                     member.role === "owner" ? "text-amber-500 font-bold" :
-                                    member.role === "admin" ? "text-blue-600" :
-                                    member.role === "editor" ? "text-emerald-600" : "text-muted-foreground"
+                                      member.role === "admin" ? "text-blue-600" :
+                                        member.role === "editor" ? "text-emerald-600" : "text-muted-foreground"
                                   )}>{member.role}</span>
                                 </div>
                               </TableCell>
                               <TableCell className="text-muted-foreground text-sm">
                                 {joinedDate}
-                              </TableCell>
-                              <TableCell className="text-right">
-                                {member.role === "owner" ? (
-                                  <span className="text-xs text-muted-foreground italic px-2">Owner</span>
-                                ) : isSelf ? (
-                                  <span className="text-xs text-muted-foreground italic px-2">You</span>
-                                ) : (
-                                  <Button
-                                    variant="ghost"
-                                    size="icon-sm"
-                                    disabled={removingUserId === member._id}
-                                    onClick={() => handleRemoveMember(member._id, fullName)}
-                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive rounded-xl transition-all"
-                                  >
-                                    {removingUserId === member._id ? (
-                                      <Loader2 className="size-4 animate-spin" />
-                                    ) : (
-                                      <Trash2 className="size-4" />
-                                    )}
-                                  </Button>
-                                )}
                               </TableCell>
                             </TableRow>
                           )
@@ -610,12 +680,11 @@ function SettingsPage() {
             </Card>
 
             {/* Pending Invitations Card */}
-            <Card className="shadow-md border bg-card/60 backdrop-blur-md mt-6">
+            <Card className="shadow-md bg-card/60 backdrop-blur-md mt-6 pb-0">
               <CardHeader>
                 <div className="space-y-1">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <Mail className="size-4.5 text-primary" />
-                    <span>Pending Invitations</span>
+                  <CardTitle className="text-lg">
+                    Pending Invitations
                   </CardTitle>
                   <CardDescription>
                     Invitations that have been sent but are not yet accepted by the invitees.
@@ -640,7 +709,7 @@ function SettingsPage() {
                           <TableHead className="w-[120px]">Role</TableHead>
                           <TableHead className="w-[120px]">Status</TableHead>
                           <TableHead className="w-[180px]">Expires</TableHead>
-                          <TableHead className="w-[180px] text-right">Actions</TableHead>
+                          {can("manage_invitations") && <TableHead className="w-[180px] text-right">Actions</TableHead>}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -651,7 +720,7 @@ function SettingsPage() {
                             day: "numeric",
                           })
                           const isExpired = inv.status === "expired"
-                          
+
                           return (
                             <TableRow key={inv._id} className="hover:bg-muted/10 transition-colors">
                               <TableCell className="font-semibold text-sm">
@@ -673,26 +742,28 @@ function SettingsPage() {
                               <TableCell className="text-sm text-muted-foreground">
                                 {expiresDate}
                               </TableCell>
-                              <TableCell className="text-right space-x-1.5">
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={resendingId === inv._id || revokingId === inv._id}
-                                  onClick={() => handleResendInvite(inv._id, inv.email)}
-                                  className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-muted/10 text-muted-foreground hover:text-foreground"
-                                >
-                                  {resendingId === inv._id ? "Resending..." : "Resend"}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={resendingId === inv._id || revokingId === inv._id}
-                                  onClick={() => handleRevokeInvite(inv._id, inv.email)}
-                                  className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-destructive/10 text-destructive"
-                                >
-                                  {revokingId === inv._id ? "Revoking..." : "Revoke"}
-                                </Button>
-                              </TableCell>
+                              {can("manage_invitations") && (
+                                <TableCell className="text-right space-x-1.5">
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={resendingId === inv._id || revokingId === inv._id}
+                                    onClick={() => handleResendInvite(inv._id, inv.email)}
+                                    className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-muted/10 text-muted-foreground hover:text-foreground"
+                                  >
+                                    {resendingId === inv._id ? "Resending..." : "Resend"}
+                                  </Button>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    disabled={resendingId === inv._id || revokingId === inv._id}
+                                    onClick={() => handleRevokeInvite(inv._id, inv.email)}
+                                    className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-destructive/10 text-destructive"
+                                  >
+                                    {revokingId === inv._id ? "Revoking..." : "Revoke"}
+                                  </Button>
+                                </TableCell>
+                              )}
                             </TableRow>
                           )
                         })}
@@ -704,73 +775,533 @@ function SettingsPage() {
             </Card>
           </TabsContent>
 
-          {/* -------------------- BILLING SETTINGS (COMING SOON) -------------------- */}
-          <TabsContent value="billing">
-            <Card className="relative overflow-hidden border bg-card/60 backdrop-blur-md shadow-md">
-              {/* Visual background gradient blur */}
-              <div className="absolute top-0 right-0 w-[300px] h-[300px] bg-primary/5 rounded-full blur-3xl pointer-events-none -mr-16 -mt-16" />
+          {/* -------------------- BILLING SETTINGS -------------------- */}
+          <TabsContent value="billing" className="space-y-6">
+            {billingDetails === undefined ? (
+              <Card className="bg-card/60 backdrop-blur-md shadow-md border border-border/40">
+                <CardContent className="h-96 flex flex-col items-center justify-center gap-3">
+                  <Loader2 className="size-8 animate-spin text-primary" />
+                  <p className="text-muted-foreground text-sm font-medium">Loading subscription details...</p>
+                </CardContent>
+              </Card>
+            ) : !billingDetails ? (
+              <Card className="bg-card/60 backdrop-blur-md shadow-md border border-border/40">
+                <CardContent className="h-64 flex flex-col items-center justify-center text-center gap-2">
+                  <Lock className="size-8 text-muted-foreground" />
+                  <p className="text-foreground font-semibold">Billing Not Configured</p>
+                  <p className="text-muted-foreground text-sm max-w-xs">
+                    Please switch to or create an organization to access subscription settings.
+                  </p>
+                </CardContent>
+              </Card>
+            ) : (
+              <div className="space-y-6">
+                {billingDetails.billingRecord.tokenBalance <= 0 && (
+                  <PlanLimitBanner
+                    title="AI Credit Tokens Pool Depleted"
+                    description="Your organization has used up all available AI credit tokens. Upgrade your workspace plan or purchase a one-time token booster add-on bundle to resume using AI features."
+                  />
+                )}
+                {/* 1. Plan Overview & Progress Metrics */}
+                <Card className="bg-card/60 backdrop-blur-md shadow-md pb-6 gap-0">
+                  <CardHeader className="border-b border-border/20 bg-muted/5 pb-0">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                      <div className="space-y-1">
+                        <CardTitle className="text-lg">
+                          Subscription Overview
+                        </CardTitle>
+                        <CardDescription>
+                          Review your current organization tier, billing cycle renewal, and workspace capacity metrics.
+                        </CardDescription>
+                      </div>
 
-              <CardHeader className="border-b bg-muted/5">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <span>Subscription Plan</span>
-                  </CardTitle>
-                  <div className="px-2.5 py-1 text-xs font-semibold rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center gap-1">
-                    <Sparkles className="size-3" />
-                    <span>Coming Soon</span>
-                  </div>
-                </div>
-                <CardDescription>
-                  Review and update organization plans, payment methods, and invoices.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6 pt-6">
-                {/* Active Plan Showcase */}
-                <div className="p-6 border rounded-2xl bg-muted/15 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Current Plan</div>
-                    <div className="text-2xl font-bold flex items-center gap-2">
-                      <span>Developer Sandbox</span>
-                      <span className="text-xs font-normal border border-foreground/10 px-2 py-0.5 rounded-full bg-background">Free</span>
                     </div>
-                    <p className="text-sm text-muted-foreground">
-                      Perfect for prototyping and testing out BMS Core AI inbox capabilities.
+                  </CardHeader>
+
+                  <CardContent className="space-y-6 pt-6">
+                    {/* Tier Card Detail with Rich Gradient Background inside */}
+                    <div className="relative overflow-hidden p-5 border border-indigo-500/10 rounded-2xl bg-gradient-to-br from-primary/[2] via-indigo-500/[2] to-muted/5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                      {/* Rich background gradient glow element */}
+                      <div className="absolute top-0 right-0 w-[200px] h-[200px] bg-primary/5 rounded-full blur-3xl pointer-events-none -mr-12 -mt-12" />
+
+                      <div className="space-y-1 relative z-10">
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-widest font-bold">Workspace Plan</div>
+                        <div className="text-2xl font-extrabold flex items-center gap-2 text-foreground">
+                          <span>{billingDetails.planConfig.name}</span>
+                          <span className="text-xs font-medium border border-border/40 px-2.5 py-0.5 rounded-full bg-background/50">
+                            ${billingDetails.planConfig.priceMonthly}/mo
+                          </span>
+                        </div>
+                        <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                          <Clock className="size-3.5" />
+                          <span>
+                            Next billing cycle resets on{" "}
+                            <strong className="font-semibold text-foreground/80">
+                              {new Date(billingDetails.billingRecord.currentPeriodEnd).toLocaleDateString("en-US", {
+                                year: "numeric",
+                                month: "long",
+                                day: "numeric",
+                              })}
+                            </strong>
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0 relative z-10">
+                        <Guard permission="manage_billing">
+                          <Button
+                            onClick={() => {
+                              setTokenUpgradeStep(1)
+                              setSelectedPack(null)
+                              setIsTokenUpgradeOpen(true)
+                            }}
+                            variant="outline"
+                            size="sm"
+                            className="h-9 px-4 rounded-xl flex items-center gap-1.5 text-xs font-bold border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-500 hover:text-white transition-all cursor-pointer"
+                          >
+                            <Coins className="size-3.5" />
+                            <span>Add Tokens</span>
+                          </Button>
+                        </Guard>
+
+                        <Guard permission="manage_billing">
+                          {billingDetails.billingRecord.planId === "free" && (
+                            <Button
+                              onClick={() => {
+                                const el = document.getElementById("plans-comparison-grid")
+                                el?.scrollIntoView({ behavior: "smooth" })
+                              }}
+                              size="sm"
+                              className="h-9 px-4 rounded-xl flex items-center gap-1 text-xs font-semibold hover:shadow-lg transition-all"
+                            >
+                              <Sparkles className="size-3.5" />
+                              <span>Upgrade Workspace</span>
+                            </Button>
+                          )}
+                        </Guard>
+                      </div>
+                    </div>
+
+                    {/* Progress bars indicators */}
+                    <div className="grid gap-6 sm:grid-cols-2">
+                      {/* Active Seats Used progress */}
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center text-xs font-semibold">
+                          <span className="text-muted-foreground">Team Capacity (Seats)</span>
+                          <span className="text-foreground">
+                            {billingDetails.stats.totalSeatsUsed} of{" "}
+                            {billingDetails.planConfig.features.maxUsers === 9999 ? "∞" : billingDetails.planConfig.features.maxUsers}
+                          </span>
+                        </div>
+                        <div className="w-full bg-muted/40 rounded-full h-2.5 overflow-hidden border border-border/20">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all duration-700 ease-out-expo bg-primary",
+                              (billingDetails.stats.totalSeatsUsed / billingDetails.planConfig.features.maxUsers) >= 0.9 && "bg-amber-500",
+                              (billingDetails.stats.totalSeatsUsed / billingDetails.planConfig.features.maxUsers) >= 1 && "bg-destructive"
+                            )}
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (billingDetails.stats.totalSeatsUsed / billingDetails.planConfig.features.maxUsers) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <p className="text-[10px] text-muted-foreground leading-normal">
+                          Includes active organization members and pending user email invitations.
+                        </p>
+                      </div>
+
+                      {/* AI Tokens balance progress */}
+                      <div className="space-y-2">
+                        <div className="flex justify-between items-center text-xs font-semibold">
+                          <span className="text-muted-foreground flex items-center gap-1">
+                            <Zap className="size-3 text-primary animate-pulse" />
+                            <span>AI Credit Tokens Pool</span>
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="text-foreground font-mono">
+                              {billingDetails.billingRecord.tokenBalance.toLocaleString()} /{" "}
+                              {billingDetails.planConfig.includedTokens.toLocaleString()}
+                            </span>
+                          </div>
+                        </div>
+                        <div className="w-full bg-muted/40 rounded-full h-2.5 overflow-hidden border border-border/20">
+                          <div
+                            className="bg-gradient-to-r from-primary to-indigo-500 h-full rounded-full transition-all duration-700 ease-out-expo"
+                            style={{
+                              width: `${Math.min(
+                                100,
+                                (billingDetails.billingRecord.tokenBalance / billingDetails.planConfig.includedTokens) * 100
+                              )}%`,
+                            }}
+                          />
+                        </div>
+                        <div className="flex justify-between items-center text-[10px] text-muted-foreground leading-normal">
+                          <span>Pool increments with purchases.</span>
+                          <span>
+                            Cumulative Used:{" "}
+                            <strong className="text-foreground/80 font-mono font-medium">
+                              {billingDetails.billingRecord.tokensUsed.toLocaleString()}
+                            </strong>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+
+                {/* 2. Tier Selection Grid */}
+                <div id="plans-comparison-grid" className="space-y-3 pt-4">
+                  <div className="space-y-1">
+                    <h3 className="text-xl font-bold tracking-tight text-foreground">Available Workspace Tiers</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Upgrade to unlock additional seats, advanced analytics dashboards, custom service SLAs, and large AI credit allocations.
                     </p>
                   </div>
-                  <Button disabled size="sm" className="h-9 px-4 rounded-xl flex items-center gap-1 text-xs font-medium">
-                    <Lock className="size-3.5" />
-                    <span>Upgrade Plan</span>
-                  </Button>
-                </div>
 
-                {/* Future plan benefits mockup */}
-                <div className="space-y-4">
-                  <h3 className="text-sm font-semibold text-foreground">Upcoming Professional Plan Benefits</h3>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    {[
-                      "Unbounded AI Maintenance classifications",
-                      "Dedicated WhatsApp Number integrations",
-                      "Custom SLA reporting & Vendor portals",
-                      "Multi-property tenant databases",
-                    ].map((benefit, idx) => (
-                      <div key={idx} className="flex items-center gap-2 text-sm text-muted-foreground">
-                        <ArrowRight className="size-4 text-primary shrink-0" />
-                        <span>{benefit}</span>
-                      </div>
-                    ))}
+                  <div className="grid gap-6 md:grid-cols-3">
+                    {Object.values(billingDetails.availablePlans).map((availablePlan) => {
+                      const isActive = billingDetails.billingRecord.planId === availablePlan.id
+                      const isChanging = changingPlanId === availablePlan.id
+
+                      return (
+                        <Card
+                          key={availablePlan.id}
+                          className={cn(
+                            "relative overflow-hidden bg-card/40 backdrop-blur-md transition-all duration-300 flex flex-col justify-between hover:shadow-xl hover:translate-y-[-2px]",
+                            isActive && "shadow-md ring-1 ring-primary/20 bg-primary/[0.01]",
+                            availablePlan.id === "pro" && !isActive && ""
+                          )}
+                        >
+                          {availablePlan.id === "pro" && (
+                            <div className="absolute top-0 right-0">
+                              <span className="text-[9px] font-extrabold uppercase tracking-wider text-white bg-indigo-500 border-l border-b border-indigo-600 rounded-bl-xl px-3 py-1 shadow-sm">
+                                Recommended
+                              </span>
+                            </div>
+                          )}
+
+                          <CardHeader className="pb-4">
+                            <CardTitle className="text-base font-bold flex items-center gap-1.5">
+                              <span>{availablePlan.name}</span>
+                            </CardTitle>
+                            <div className="mt-2 flex items-baseline gap-1">
+                              <span className="text-3xl font-extrabold text-foreground">${availablePlan.priceMonthly}</span>
+                              <span className="text-xs text-muted-foreground font-semibold">/ month</span>
+                            </div>
+                          </CardHeader>
+
+                          <CardContent className="space-y-4 flex-1">
+                            <div className="border-t border-border/20 pt-4 space-y-2.5">
+                              <div className="flex items-start gap-2 text-xs">
+                                <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                                <span className="text-muted-foreground">
+                                  Up to{" "}
+                                  <strong className="font-semibold text-foreground/80">
+                                    {availablePlan.features.maxUsers === 9999 ? "Unlimited" : availablePlan.features.maxUsers}
+                                  </strong>{" "}
+                                  Seats Capacity
+                                </span>
+                              </div>
+                              <div className="flex items-start gap-2 text-xs">
+                                <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                                <span className="text-muted-foreground">
+                                  <strong className="font-semibold text-foreground/80">
+                                    {availablePlan.includedTokens.toLocaleString()}
+                                  </strong>{" "}
+                                  Monthly AI Tokens Included
+                                </span>
+                              </div>
+                              <div className="flex items-start gap-2 text-xs">
+                                {availablePlan.features.hasAdvancedAnalytics ? (
+                                  <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                                ) : (
+                                  <Lock className="size-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
+                                )}
+                                <span className={cn("text-muted-foreground", !availablePlan.features.hasAdvancedAnalytics && "text-muted-foreground/60 line-through")}>
+                                  Advanced Analytics Dashboards
+                                </span>
+                              </div>
+                              <div className="flex items-start gap-2 text-xs">
+                                {availablePlan.features.hasCustomSLA ? (
+                                  <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                                ) : (
+                                  <Lock className="size-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
+                                )}
+                                <span className={cn("text-muted-foreground", !availablePlan.features.hasCustomSLA && "text-muted-foreground/60 line-through")}>
+                                  Custom SLA & Priority Channels
+                                </span>
+                              </div>
+                            </div>
+                          </CardContent>
+
+                          <CardFooter className="pt-2 pb-6 px-6">
+                            <Button
+                              onClick={() => handleUpgradePlan(availablePlan.id)}
+                              disabled={isActive || isChanging || !can("manage_billing")}
+                              variant={isActive ? "outline" : availablePlan.id === "pro" ? "default" : "secondary"}
+                              className={cn(
+                                "w-full h-9 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-xs transition-all",
+                                isActive && "border-emerald-500/20 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400 font-bold hover:bg-emerald-500/10 hover:text-emerald-700"
+                              )}
+                            >
+                              {isChanging ? (
+                                <>
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                  <span>Upgrading...</span>
+                                </>
+                              ) : isActive ? (
+                                <>
+                                  <Check className="size-3.5" />
+                                  <span>Active Tier</span>
+                                </>
+                              ) : !can("manage_billing") ? (
+                                <>
+                                  <Lock className="size-3.5" />
+                                  <span>Switch Plan (Restricted)</span>
+                                </>
+                              ) : (
+                                <span>Switch to {availablePlan.name}</span>
+                              )}
+                            </Button>
+                          </CardFooter>
+                        </Card>
+                      )
+                    })}
                   </div>
                 </div>
-              </CardContent>
-              <CardFooter className="border-t bg-muted/10 px-6 py-4 flex items-center justify-between text-xs text-muted-foreground rounded-b-2xl">
-                <span>Billing operations securely managed via Stripe.</span>
-                <span className="font-medium underline hover:text-foreground cursor-pointer">Learn more about our roadmap</span>
-              </CardFooter>
-            </Card>
+
+                {/* Multi-step token upgrade modal */}
+                <Dialog
+                  open={isTokenUpgradeOpen}
+                  onOpenChange={(open) => {
+                    setIsTokenUpgradeOpen(open)
+                    if (!open) {
+                      setTokenUpgradeStep(1)
+                      setSelectedPack(null)
+                      setCardNumber("")
+                      setCardExpiry("")
+                      setCardCvc("")
+                    }
+                  }}
+                >
+                  <DialogContent className="max-w-md rounded-3xl p-6 bg-card/95 backdrop-blur-md shadow-2xl border border-border/40">
+                    <DialogHeader className="gap-1">
+                      <DialogTitle className="text-xl font-bold bg-gradient-to-r from-foreground via-foreground/90 to-muted-foreground bg-clip-text">
+                        {tokenUpgradeStep === 1 && "Select Token Bundle"}
+                        {tokenUpgradeStep === 2 && "Payment Details"}
+                        {tokenUpgradeStep === 3 && "Success!"}
+                      </DialogTitle>
+                      <DialogDescription className="text-xs text-muted-foreground leading-normal">
+                        {tokenUpgradeStep === 1 && "Choose one of our premium booster packs to increase your AI token pool instantly."}
+                        {tokenUpgradeStep === 2 && "Complete the payment form to finalize your purchase securely."}
+                        {tokenUpgradeStep === 3 && "Your tokens have been successfully added to your account."}
+                      </DialogDescription>
+                    </DialogHeader>
+
+                    {/* Step 1: Select Package */}
+                    {tokenUpgradeStep === 1 && (
+                      <div className="space-y-4 py-3">
+                        <div className="grid gap-3">
+                          {billingDetails.tokenPackages.map((pack) => (
+                            <div
+                              key={pack.id}
+                              onClick={() => setSelectedPack(pack)}
+                              className={cn(
+                                "group relative flex items-center justify-between p-4 rounded-2xl border border-border/40 bg-card/40 cursor-pointer transition-all duration-200 hover:shadow-md hover:border-indigo-500/30 hover:bg-indigo-500/[0.02]",
+                                selectedPack?.id === pack.id ? "border-indigo-500 shadow-md ring-1 ring-indigo-500/30 bg-indigo-500/[0.04]" : ""
+                              )}
+                            >
+                              {pack.badge && (
+                                <span className="absolute top-0 right-4 translate-y-[-50%] text-[8px] font-extrabold uppercase tracking-wider text-white bg-indigo-500 px-2 py-0.5 rounded-full shadow-sm">
+                                  {pack.badge}
+                                </span>
+                              )}
+                              <div className="space-y-1">
+                                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80 group-hover:text-indigo-500 transition-colors">
+                                  {pack.name}
+                                </p>
+                                <p className="text-lg font-black text-foreground">
+                                  +{pack.tokens.toLocaleString()}{" "}
+                                  <span className="text-xs font-normal text-muted-foreground">Credits</span>
+                                </p>
+                              </div>
+                              <div className="text-right">
+                                <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
+                                  ${pack.price}
+                                </p>
+                                <p className="text-[10px] text-muted-foreground">one-time</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        <DialogFooter className="pt-4 flex sm:justify-end gap-2 border-t border-border/20 mt-4">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setIsTokenUpgradeOpen(false)}
+                            className="h-9 px-4 rounded-xl cursor-pointer hover:bg-muted/10"
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!selectedPack}
+                            onClick={() => setTokenUpgradeStep(2)}
+                            className="h-9 px-4 rounded-xl cursor-pointer font-bold flex items-center gap-1"
+                          >
+                            <span>Next Step</span>
+                            <ArrowRight className="size-3.5" />
+                          </Button>
+                        </DialogFooter>
+                      </div>
+                    )}
+
+                    {/* Step 2: Payment Form */}
+                    {tokenUpgradeStep === 2 && selectedPack && (
+                      <div className="space-y-4 py-3">
+                        <div className="p-4 border border-border/30 rounded-2xl bg-muted/20 flex justify-between items-center text-sm shadow-inner">
+                          <div>
+                            <p className="font-semibold text-foreground text-sm">{selectedPack.name}</p>
+                            <p className="text-xs text-indigo-500 font-bold">
+                              +{selectedPack.tokens.toLocaleString()} AI credit tokens
+                            </p>
+                          </div>
+                          <p className="text-2xl font-black text-primary">${selectedPack.price}</p>
+                        </div>
+
+                        <div className="space-y-3 text-left">
+                          <div className="space-y-1.5">
+                            <Label htmlFor="modalCardNumber" className="text-xs font-semibold text-muted-foreground">Card Number</Label>
+                            <Input
+                              id="modalCardNumber"
+                              placeholder="4000 1234 5678 9010"
+                              value={cardNumber}
+                              onChange={(e) => setCardNumber(e.target.value)}
+                              required
+                              className="h-10 px-3 rounded-xl bg-background border border-border/40 focus:ring-primary/20"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="space-y-1.5">
+                              <Label htmlFor="modalCardExpiry" className="text-xs font-semibold text-muted-foreground">Expires</Label>
+                              <Input
+                                id="modalCardExpiry"
+                                placeholder="MM/YY"
+                                value={cardExpiry}
+                                onChange={(e) => setCardExpiry(e.target.value)}
+                                required
+                                className="h-10 px-3 rounded-xl bg-background border border-border/40 focus:ring-primary/20"
+                              />
+                            </div>
+                            <div className="space-y-1.5">
+                              <Label htmlFor="modalCardCvc" className="text-xs font-semibold text-muted-foreground">CVC</Label>
+                              <Input
+                                id="modalCardCvc"
+                                placeholder="123"
+                                value={cardCvc}
+                                onChange={(e) => setCardCvc(e.target.value)}
+                                required
+                                className="h-10 px-3 rounded-xl bg-background border border-border/40 focus:ring-primary/20"
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        <DialogFooter className="pt-4 flex sm:justify-end gap-2 border-t border-border/30">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={checkoutProcessing}
+                            onClick={() => setTokenUpgradeStep(1)}
+                            className="h-9 px-4 rounded-xl cursor-pointer hover:bg-muted/10"
+                          >
+                            Back
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={async () => {
+                              if (!orgId || !selectedPack) return
+                              setCheckoutProcessing(true)
+                              try {
+                                await new Promise((resolve) => setTimeout(resolve, 1200))
+                                const res = await purchaseTokens({
+                                  organizationId: orgId,
+                                  packageId: selectedPack.id,
+                                })
+                                if (res.success) {
+                                  setTokenUpgradeStep(3)
+                                  toast.success(`Successfully added ${selectedPack.tokens.toLocaleString()} AI Credits!`)
+                                }
+                              } catch (err) {
+                                console.error(err)
+                                toast.error(err instanceof Error ? err.message : "Payment processing failed")
+                              } finally {
+                                setCheckoutProcessing(false)
+                              }
+                            }}
+                            disabled={checkoutProcessing || !cardNumber || !cardExpiry || !cardCvc}
+                            className="h-9 px-4 rounded-xl cursor-pointer flex items-center gap-1.5 font-bold"
+                          >
+                            {checkoutProcessing ? (
+                              <>
+                                <Loader2 className="size-4 animate-spin" />
+                                <span>Processing...</span>
+                              </>
+                            ) : (
+                              <>
+                                <Zap className="size-4" />
+                                <span>Pay ${selectedPack.price}</span>
+                              </>
+                            )}
+                          </Button>
+                        </DialogFooter>
+                      </div>
+                    )}
+
+                    {/* Step 3: Success Screen */}
+                    {tokenUpgradeStep === 3 && selectedPack && (
+                      <div className="space-y-6 py-4 text-center">
+                        <div className="mx-auto flex size-14 items-center justify-center rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                          <Check className="size-7 stroke-[2.5]" />
+                        </div>
+                        <div className="space-y-2">
+                          <h4 className="text-lg font-bold text-foreground">Purchase Confirmed!</h4>
+                          <p className="text-xs text-muted-foreground max-w-sm mx-auto leading-relaxed">
+                            A total of <strong className="text-foreground">+{selectedPack.tokens.toLocaleString()} AI credit tokens</strong> have been added to your pool. Your new balance will reflect in the dashboard immediately.
+                          </p>
+                        </div>
+
+                        <DialogFooter className="pt-4 flex sm:justify-center border-t border-border/20">
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              setIsTokenUpgradeOpen(false)
+                            }}
+                            className="h-9 px-6 rounded-xl cursor-pointer font-bold w-full sm:w-auto"
+                          >
+                            <span>Dismiss</span>
+                          </Button>
+                        </DialogFooter>
+                      </div>
+                    )}
+                  </DialogContent>
+                </Dialog>
+              </div>
+            )}
           </TabsContent>
 
           {/* -------------------- OTHER SETTINGS (COMING SOON) -------------------- */}
           <TabsContent value="other">
-            <Card className="relative overflow-hidden border bg-card/60 backdrop-blur-md shadow-md">
+            <Card className="relative overflow-hidden bg-card/60 backdrop-blur-md shadow-md">
               <CardHeader className="border-b bg-muted/5">
                 <div className="flex items-center justify-between">
                   <CardTitle className="text-lg flex items-center gap-2">

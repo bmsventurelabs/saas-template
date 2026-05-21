@@ -50,4 +50,21 @@ export default defineSchema({
     .index("by_organizationId", ["organizationId"])
     .index("by_email_and_organizationId", ["email", "organizationId"])
     .index("by_email_and_status", ["email", "status"]),
+  billing: defineTable({
+    organizationId: v.id("organizations"),
+    planId: v.string(), // "free", "pro", "enterprise"
+    status: v.union(
+      v.literal("active"),
+      v.literal("canceled"),
+      v.literal("past_due"),
+      v.literal("trialing")
+    ),
+    currentPeriodStart: v.number(),
+    currentPeriodEnd: v.number(),
+    externalSubscriptionId: v.optional(v.string()),
+    externalCustomerId: v.optional(v.string()),
+    paymentGateway: v.optional(v.string()), // e.g. "stripe", "paystack", "paddle"
+    tokenBalance: v.number(),
+    tokensUsed: v.number(),
+  }).index("by_organizationId", ["organizationId"]),
 });

@@ -10,7 +10,6 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@workspace/ui/components/dropdown-menu"
@@ -120,12 +119,15 @@ export function AppSidebar() {
     <Sidebar collapsible="icon" className="border-r border-border/40 bg-sidebar/95 backdrop-blur-xs">
       {/* 1. Brand Logo Header / Organization Switcher Dropdown */}
       <DropdownMenu>
-        <DropdownMenuTrigger render={
-          <button className={cn(
-            "w-full flex h-16 items-center border-b border-border/30 transition-all duration-300 hover:bg-sidebar-accent/30 text-left outline-none cursor-pointer group/switcher focus-visible:ring-1 focus-visible:ring-ring shrink-0",
-            isCollapsed ? "justify-center px-0" : "gap-3 px-6"
-          )}>
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-primary to-primary/70 text-primary-foreground shadow-md shadow-primary/20 ring-1 ring-white/10 overflow-hidden transition-all duration-300 group-hover/switcher:rotate-6">
+        <DropdownMenuTrigger>
+          <button
+            type="button"
+            className={cn(
+              "w-full flex h-16 items-center border-b border-border/30 transition-all duration-300 hover:bg-sidebar-accent/30 text-left outline-none cursor-pointer group/switcher focus-visible:ring-1 focus-visible:ring-ring shrink-0",
+              isCollapsed ? "justify-center px-0" : "gap-3 px-6"
+            )}
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white !text-slate-900 border border-gray-200 overflow-hidden p-0">
               {activeOrg?.logoUrl ? (
                 <img src={activeOrg.logoUrl} className="size-full object-cover" alt={orgName} />
               ) : (
@@ -138,14 +140,14 @@ export function AppSidebar() {
                   <span className="font-heading text-sm font-bold tracking-tight text-foreground truncate">
                     {orgName}
                   </span>
-                  <span className="text-[10px] text-muted-foreground/60 font-semibold uppercase tracking-wider mt-0.5">
+                  <span className="text-[10px] text-muted-foreground/60 font-semibold uppercase tracking-wider mt-0">
                     Active Org
                   </span>
                 </div>
                 <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground/60 group-hover/switcher:text-foreground transition-colors ml-auto stroke-[1.5]" />
               </>
             )}
-            
+
             {/* Custom Tooltip in Collapsed Mode */}
             {isCollapsed && (
               <div className="pointer-events-none absolute left-full ml-3 z-50 rounded-lg bg-popover px-2.5 py-1.5 text-xs font-semibold text-popover-foreground shadow-md ring-1 ring-border opacity-0 group-hover/switcher:opacity-100 transition-opacity duration-150 whitespace-nowrap">
@@ -153,13 +155,13 @@ export function AppSidebar() {
               </div>
             )}
           </button>
-        } />
-        
-        <DropdownMenuContent align={isCollapsed ? "start" : "center"} side={isCollapsed ? "right" : "bottom"} className="w-56 rounded-2xl bg-popover/90 backdrop-blur-md border border-border/40 shadow-xl p-1.5 z-50">
-          <DropdownMenuLabel className="px-3 py-2 text-xs font-bold text-muted-foreground/60 tracking-wider uppercase">
+        </DropdownMenuTrigger>
+
+        <DropdownMenuContent align={isCollapsed ? "start" : "center"} side={isCollapsed ? "right" : "bottom"} className="w-56 rounded-2xl bg-popover/95 backdrop-blur-md shadow-xl p-1.5 z-50">
+          <div className="px-3 py-2 text-xs font-bold text-foreground tracking-wider uppercase">
             Switch Organization
-          </DropdownMenuLabel>
-          <DropdownMenuSeparator className="-mx-1.5 my-1.5 h-px bg-border/40" />
+          </div>
+          <DropdownMenuSeparator className="-mx-1.5 my-1.5 h-px bg-border/70" />
           <div className="max-h-60 overflow-y-auto space-y-0.5">
             {orgs === undefined ? (
               <div className="flex items-center justify-center p-4">
@@ -177,11 +179,13 @@ export function AppSidebar() {
                     key={org._id}
                     onClick={() => handleSwitch(org._id)}
                     className={cn(
-                      "flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer transition-colors duration-150",
-                      isActive ? "bg-primary/8 text-primary font-semibold" : "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+                      "flex items-center gap-2.5 px-3 py-2 rounded-xl cursor-pointer transition-colors duration-150 text-popover-foreground",
+                      isActive
+                        ? "bg-primary/60 font-semibold"
+                        : "hover:bg-primary/20"
                     )}
                   >
-                    <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-primary/10 to-primary/5 text-primary text-xs font-bold border border-primary/20 overflow-hidden">
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white !text-slate-900 text-xs font-bold border border-gray-200 overflow-hidden">
                       {org.logoUrl ? (
                         <img src={org.logoUrl} className="size-full object-cover" alt={org.name} />
                       ) : (
@@ -189,23 +193,23 @@ export function AppSidebar() {
                       )}
                     </div>
                     <span className="text-sm truncate flex-1">{org.name}</span>
-                    {isActive && <Check className="size-4 shrink-0 text-primary stroke-[2]" />}
+                    {isActive && <Check className="size-4 shrink-0 text-yellow-300 stroke-[2]" />}
                   </DropdownMenuItem>
                 )
               })
             )}
           </div>
-          <DropdownMenuSeparator className="-mx-1.5 my-1.5 h-px bg-border/40" />
+          <DropdownMenuSeparator className="-mx-1.5 my-1.5 h-px bg-border/70" />
           <DropdownMenuItem
             onClick={() => setCreateOpen(true)}
-            className="flex items-center gap-2 px-3 py-2.5 rounded-xl cursor-pointer hover:bg-primary/5 text-primary focus:bg-primary/5 focus:text-primary transition-colors duration-150 text-xs font-bold uppercase tracking-wider"
+            className="flex items-center gap-2 px-3 py-2.5 rounded-xl cursor-pointer hover:bg-primary/20 focus:bg-primary/20 transition-colors duration-150 text-xs font-bold uppercase tracking-wider text-popover-foreground"
           >
-            <Plus className="size-4" />
+            <Plus className="size-4 text-yellow-300" />
             <span>Create Organization</span>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      
+
       {/* 2. Main Navigation Content */}
       <div className="flex-1 overflow-y-auto py-6">
         {/* Navigation Group Label */}
@@ -237,12 +241,12 @@ export function AppSidebar() {
                 {isActive && !isCollapsed && (
                   <div className="absolute left-0 top-[25%] bottom-[25%] w-[3px] rounded-r-md bg-primary" />
                 )}
-                
+
                 <item.icon className={cn(
                   "h-4 w-4 shrink-0 transition-colors duration-200",
                   isActive ? "text-primary" : "text-muted-foreground group-hover/item:text-foreground"
                 )} />
-                
+
                 {!isCollapsed && (
                   <span>{item.title}</span>
                 )}
@@ -258,7 +262,7 @@ export function AppSidebar() {
           })}
         </div>
       </div>
-      
+
       {/* 3. Footer */}
       <div className={cn(
         "border-t border-border/30 bg-sidebar/40 transition-all duration-300 shrink-0",
@@ -282,7 +286,7 @@ export function AppSidebar() {
 
       {/* Create Org Popup Dialog */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-md rounded-3xl p-6 bg-card/95 backdrop-blur-md border border-border/40 shadow-2xl">
+        <DialogContent className="max-w-md rounded-3xl p-6 bg-card/95 backdrop-blur-md shadow-2xl">
           <DialogHeader className="gap-1.5">
             <DialogTitle className="text-xl font-bold flex items-center gap-2 bg-gradient-to-r from-foreground via-foreground/90 to-muted-foreground bg-clip-text">
               <Building2 className="size-5 text-primary" />

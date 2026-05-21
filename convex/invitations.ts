@@ -1,7 +1,8 @@
 import { mutation, query } from "./_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
-import { resend } from "./emails";
+import { sendEmailOrSkip } from "./emails";
+import { checkFeatureLimit } from "./billing/helpers";
 
 /**
  * Create a new organization invitation and send an email notification.
@@ -67,6 +68,24 @@ export const create = mutation({
       throw new ConvexError("An invitation is already pending for this email address");
     }
 
+    // 3b. Verify organization plan limits (members + active pending invitations)
+    const members = await ctx.db
+      .query("memberships")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.organizationId))
+      .collect();
+
+    const allInvites = await ctx.db
+      .query("invitations")
+      .withIndex("by_organizationId", (q) => q.eq("organizationId", args.organizationId))
+      .collect();
+
+    const activeInvitesCount = allInvites.filter(
+      (inv) => inv.status === "pending" && inv.expiresAt > Date.now()
+    ).length;
+
+    const totalSeatsOccupied = members.length + activeInvitesCount;
+    await checkFeatureLimit(ctx, args.organizationId, "maxUsers", totalSeatsOccupied);
+
     const org = await ctx.db.get(args.organizationId);
     if (!org) {
       throw new ConvexError("Organization not found");
@@ -88,7 +107,7 @@ export const create = mutation({
     const inviter = await ctx.db.get(userId);
     const inviterName = inviter ? `${inviter.firstName} ${inviter.lastName}` : "Someone";
 
-    await resend.sendEmail(ctx, {
+    await sendEmailOrSkip(ctx, {
       from: fromEmail,
       to: email,
       subject: `Invitation to join ${org.name} on BMS`,
@@ -265,7 +284,7 @@ export const accept = mutation({
     const fromEmail = process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
 
     if (inviter && inviter.email) {
-      await resend.sendEmail(ctx, {
+      await sendEmailOrSkip(ctx, {
         from: fromEmail,
         to: inviter.email,
         subject: `${user.firstName} accepted your invitation`,
@@ -321,7 +340,7 @@ export const decline = mutation({
     const fromEmail = process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev";
 
     if (inviter && inviter.email) {
-      await resend.sendEmail(ctx, {
+      await sendEmailOrSkip(ctx, {
         from: fromEmail,
         to: inviter.email,
         subject: `${user.firstName} declined your invitation`,
@@ -416,7 +435,7 @@ export const resendInvite = mutation({
     const inviter = await ctx.db.get(userId);
     const inviterName = inviter ? `${inviter.firstName} ${inviter.lastName}` : "Someone";
 
-    await resend.sendEmail(ctx, {
+    await sendEmailOrSkip(ctx, {
       from: fromEmail,
       to: invitation.email,
       subject: `[Reminder] Invitation to join ${org.name} on BMS`,

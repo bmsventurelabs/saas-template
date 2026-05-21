@@ -3,6 +3,7 @@ import { v, ConvexError } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { Scrypt } from "lucia";
 import { internal } from "./_generated/api";
+import { sendEmailChangedNotification, sendPasswordChangedEmail, securityEmailsEnabled } from "./emails";
 
 export const changePassword = action({
   args: {
@@ -36,6 +37,11 @@ export const changePassword = action({
 
     // 4. Update password via internal mutation
     await ctx.runMutation(internal.users.updatePasswordInternal, { userId, newHash });
+
+    const user = await ctx.runQuery(internal.users.getUserById, { userId });
+    if (user && securityEmailsEnabled(user)) {
+      await sendPasswordChangedEmail(ctx, user);
+    }
   },
 });
 
@@ -69,6 +75,11 @@ export const changeEmail = action({
 
     // 3. Update email via internal mutation (handles uniqueness check as well)
     await ctx.runMutation(internal.users.updateEmailInternal, { userId, newEmail: args.newEmail });
+
+    const user = await ctx.runQuery(internal.users.getUserById, { userId });
+    if (user && securityEmailsEnabled(user)) {
+      await sendEmailChangedNotification(ctx, user, accountInfo.email, args.newEmail);
+    }
   },
 });
 
