@@ -248,11 +248,8 @@ export const accept = mutation({
       throw new ConvexError("This invitation has expired");
     }
 
-    // 1. Mark invitation accepted
-    await ctx.db.patch(args.invitationId, {
-      status: "accepted",
-      respondedAt: Date.now(),
-    });
+    // 1. Delete invitation after accepting
+    await ctx.db.delete(args.invitationId);
 
     // 2. Create membership
     const existingMembership = await ctx.db

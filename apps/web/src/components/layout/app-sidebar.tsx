@@ -40,6 +40,7 @@ export function AppSidebar() {
   const activeOrgId = viewer?.organizationId
   const activeOrg = useQuery(api.organizations.get, activeOrgId ? { id: activeOrgId } : "skip")
   const orgs = useQuery(api.organizations.list)
+  const billingDetails = useQuery(api.billing.functions.getDetails, activeOrgId ? { organizationId: activeOrgId } : "skip")
   const switchOrg = useMutation(api.users.switchOrganization)
   const createOrg = useMutation(api.organizations.create)
   const generateUploadUrl = useMutation(api.organizations.generateUploadUrl)
@@ -141,7 +142,7 @@ export function AppSidebar() {
                     {orgName}
                   </span>
                   <span className="text-[10px] text-muted-foreground/60 font-semibold uppercase tracking-wider mt-0">
-                    Active Org
+                    {billingDetails?.planConfig?.name || "Loading..."}
                   </span>
                 </div>
                 <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground/60 group-hover/switcher:text-foreground transition-colors ml-auto stroke-[1.5]" />

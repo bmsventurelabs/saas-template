@@ -253,43 +253,20 @@ function ProfilePage() {
   }
 
   return (
-    <div className="w-full mx-auto max-w-4xl space-y-8 p-1">
-      {/* Header Panel */}
-      <div className="w-full flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl bg-card p-6 shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="relative group">
-            <Avatar className="h-16 w-16 border-2 border-primary/20 ring-offset-background group-hover:opacity-85 transition-opacity">
-              <AvatarImage src={avatarPreview || user.image} alt={user.firstName} />
-              <AvatarFallback className="text-xl bg-gradient-to-tr from-primary/10 to-primary/30 text-primary font-semibold">{initials}</AvatarFallback>
-            </Avatar>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="absolute inset-0 flex items-center justify-center rounded-full bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-200 cursor-pointer"
-            >
-              <Upload className="h-5 w-5 text-white" />
-            </button>
-            <input
-              type="file"
-              ref={fileInputRef}
-              className="hidden"
-              accept="image/*"
-              onChange={handleAvatarChange}
-            />
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-foreground">{user.firstName} {user.lastName}</h1>
-            <p className="text-sm text-muted-foreground">{user.email}</p>
-          </div>
-        </div>
-        <Button variant="outline" onClick={handleLogout} className="w-fit gap-2 border-destructive/20 hover:bg-destructive/10 hover:text-destructive hover:border-destructive transition-colors duration-200">
-          <LogOut className="h-4 w-4" />
-          Log out
-        </Button>
+    <div className="flex flex-col gap-6 w-full max-w-5xl mx-auto pb-12">
+      {/* Page Header */}
+      <div className="flex flex-col gap-2">
+        <h1 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-foreground via-foreground/90 to-muted-foreground bg-clip-text">
+          Profile
+        </h1>
+        <p className="text-muted-foreground text-sm md:text-base">
+          Manage your personal information and account preferences.
+        </p>
       </div>
 
       {/* Tabs System */}
       <Tabs defaultValue="profile" orientation="vertical" className="flex flex-col md:flex-row gap-8 items-start w-full">
-        <TabsList>
+        <TabsList className="min-w-[180px]">
           <TabsTrigger value="profile">
             <User className="size-4" />
             <span>Profile Info</span>
@@ -311,6 +288,28 @@ function ProfilePage() {
         <div className="flex-1 w-full space-y-6">
           {/* Profile Tab */}
           <TabsContent value="profile" className="space-y-6">
+            {/* User Info Card */}
+            <Card className="shadow-md bg-card/60 backdrop-blur-md">
+              <CardContent className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-4">
+                  <div className="relative group">
+                    <Avatar className="h-16 w-16 border-2 border-primary/20 ring-offset-background group-hover:opacity-85 transition-opacity">
+                      <AvatarImage src={avatarPreview || user.image} alt={user.firstName} />
+                      <AvatarFallback className="text-xl bg-gradient-to-tr from-primary/10 to-primary/30 text-primary font-semibold">{initials}</AvatarFallback>
+                    </Avatar>
+                  </div>
+                  <div>
+                    <h2 className="text-xl font-bold tracking-tight text-foreground">{user.firstName} {user.lastName}</h2>
+                    <p className="text-sm text-muted-foreground">{user.email}</p>
+                  </div>
+                </div>
+                <Button variant="outline" onClick={handleLogout} className="w-fit gap-2 border-destructive/20 hover:bg-destructive/10 hover:text-destructive hover:border-destructive transition-colors duration-200">
+                  <LogOut className="h-4 w-4" />
+                  Log out
+                </Button>
+              </CardContent>
+            </Card>
+
             <Card>
               <CardHeader>
                 <CardTitle>Personal Details</CardTitle>

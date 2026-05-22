@@ -127,11 +127,37 @@
     }
   html, body {
     @apply overscroll-none;
+    scrollbar-gutter: stable both-edges;
     }
   body {
     @apply bg-background text-foreground;
     }
+  main {
+    scrollbar-gutter: stable;
+    }
   button:not(:disabled), [role="button"]:not(:disabled) {
     cursor: pointer;
     }
+
+  /* Modern Scrollbar */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--border);
+    border-radius: 10px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
+  }
+  
+  /* Hide scrollbars on collapsed sidebar */
+  .group[data-state="collapsed"] ::-webkit-scrollbar {
+    width: 0 !important;
+    height: 0 !important;
+  }
 }

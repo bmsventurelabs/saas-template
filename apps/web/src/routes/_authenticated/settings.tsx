@@ -9,7 +9,6 @@ import {
   Building2,
   Users,
   CreditCard,
-  Sliders,
   Upload,
   X,
   Loader2,
@@ -32,6 +31,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@workspace/ui/componen
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@workspace/ui/components/table"
 import { Avatar, AvatarFallback, AvatarImage } from "@workspace/ui/components/avatar"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@workspace/ui/components/dialog"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@workspace/ui/components/select"
 import { PlanLimitBanner } from "../../components/plan-limit-banner"
 import { usePermission } from "../../hooks/use-permission"
 import { Guard } from "../../components/guard"
@@ -88,6 +88,10 @@ function SettingsPage() {
   const resendInvitation = useMutation(api.invitations.resendInvite)
   const pendingInvitations = useQuery(api.invitations.listByOrganization, orgId ? { organizationId: orgId } : "skip")
 
+  // Team Member mutations & states
+  const removeMember = useMutation(api.users.removeMember)
+  const [removingMemberId, setRemovingMemberId] = useState<string | null>(null)
+
   // Billing Queries & Mutations
   const billingDetails = useQuery(api.billing.functions.getDetails, orgId ? { organizationId: orgId } : "skip")
   const changePlan = useMutation(api.billing.functions.changePlan)
@@ -133,6 +137,12 @@ function SettingsPage() {
   // Action states for pending invitations
   const [resendingId, setResendingId] = useState<string | null>(null)
   const [revokingId, setRevokingId] = useState<string | null>(null)
+
+  // Confirmation modals
+  const [revokeConfirmOpen, setRevokeConfirmOpen] = useState(false)
+  const [revokeConfirmData, setRevokeConfirmData] = useState<{ id: string; email: string } | null>(null)
+  const [removeConfirmOpen, setRemoveConfirmOpen] = useState(false)
+  const [removeConfirmData, setRemoveConfirmData] = useState<{ id: string; name: string } | null>(null)
 
   // Reset invite form errors when dialog state changes
   useEffect(() => {
@@ -290,20 +300,47 @@ function SettingsPage() {
 
   // Handle Revoke Invitation
   const handleRevokeInvite = async (id: any, targetEmail: string) => {
-    if (!confirm(`Are you sure you want to revoke the invitation for ${targetEmail}?`)) return
-    setRevokingId(id)
+    setRevokeConfirmData({ id, email: targetEmail })
+    setRevokeConfirmOpen(true)
+  }
+
+  const confirmRevokeInvite = async () => {
+    if (!revokeConfirmData) return
+    setRevokingId(revokeConfirmData.id)
     try {
-      await revokeInvitation({ invitationId: id })
-      toast.success(`Revoked invitation for ${targetEmail}`)
+      await revokeInvitation({ invitationId: revokeConfirmData.id })
+      toast.success(`Revoked invitation for ${revokeConfirmData.email}`)
     } catch (err) {
       console.error(err)
       toast.error(err instanceof Error ? err.message : "Failed to revoke invitation")
     } finally {
       setRevokingId(null)
+      setRevokeConfirmOpen(false)
+      setRevokeConfirmData(null)
     }
   }
 
+  // Handle Remove Member
+  const handleRemoveMember = async (userIdToRemove: any, targetName: string) => {
+    setRemoveConfirmData({ id: userIdToRemove, name: targetName })
+    setRemoveConfirmOpen(true)
+  }
 
+  const confirmRemoveMember = async () => {
+    if (!removeConfirmData || !orgId) return
+    setRemovingMemberId(removeConfirmData.id)
+    try {
+      await removeMember({ userIdToRemove: removeConfirmData.id, organizationId: orgId })
+      toast.success(`Removed ${removeConfirmData.name} from the organization`)
+    } catch (err) {
+      console.error(err)
+      toast.error(err instanceof Error ? err.message : "Failed to remove member")
+    } finally {
+      setRemovingMemberId(null)
+      setRemoveConfirmOpen(false)
+      setRemoveConfirmData(null)
+    }
+  }
 
   const handleUpgradePlan = async (targetPlanId: string) => {
     if (!orgId) return
@@ -336,23 +373,19 @@ function SettingsPage() {
         </p>
       </div>
 
-      <Tabs value={activeTab} onValueChange={setActiveTab} orientation="vertical" className="flex flex-col md:flex-row gap-8 items-start w-full">
-        <TabsList>
+      <Tabs value={activeTab} onValueChange={setActiveTab} orientation="vertical" className="flex flex-col md:flex-row gap-8 items-start w-full min-w-4xl">
+        <TabsList className="min-w-[180px]">
           <TabsTrigger value="general">
             <Building2 className="size-4" />
             <span>General</span>
           </TabsTrigger>
           <TabsTrigger value="team">
             <Users className="size-4" />
-            <span>Team Members</span>
+            <span>Team</span>
           </TabsTrigger>
           <TabsTrigger value="billing">
             <CreditCard className="size-4" />
             <span>Billing</span>
-          </TabsTrigger>
-          <TabsTrigger value="other">
-            <Sliders className="size-4" />
-            <span>Other Settings</span>
           </TabsTrigger>
         </TabsList>
 
@@ -373,12 +406,7 @@ function SettingsPage() {
                     <CardDescription>
                       Update your organization name and upload a high-resolution logo.
                     </CardDescription>
-                    {!can("manage_org") && (
-                      <div className="mt-3 flex items-center gap-2 p-3 rounded-xl bg-muted/30 border border-border/40 text-xs text-muted-foreground">
-                        <Lock className="size-3.5 text-muted-foreground/60 shrink-0" />
-                        <span>Organization settings are read-only for your role. Contact an administrator to make changes.</span>
-                      </div>
-                    )}
+
                   </CardHeader>
                   <CardContent className="space-y-6">
                     {/* Logo Upload Section */}
@@ -488,12 +516,14 @@ function SettingsPage() {
 
           {/* -------------------- TEAM MEMBERS SETTINGS -------------------- */}
           <TabsContent value="team" className="space-y-6">
-            {billingDetails && billingDetails.stats.totalSeatsUsed >= billingDetails.planConfig.features.maxUsers && (
-              <PlanLimitBanner
-                title="Team Member Seat Limit Reached"
-                description={`You have reached the maximum seat capacity of ${billingDetails.planConfig.features.maxUsers} users permitted on the ${billingDetails.planConfig.name}. To invite more team members, please upgrade your organization plan.`}
-              />
-            )}
+            <Guard permission="manage_members">
+              {billingDetails && billingDetails.stats.totalSeatsUsed >= billingDetails.planConfig.features.maxUsers && (
+                <PlanLimitBanner
+                  title="Team Member Seat Limit Reached"
+                  description={`You have reached the maximum seat capacity of ${billingDetails.planConfig.features.maxUsers} users permitted on the ${billingDetails.planConfig.name}. To invite more team members, please upgrade your organization plan.`}
+                />
+              )}
+            </Guard>
             <Card className="shadow-md bg-card/60 backdrop-blur-md pt-6 pb-0">
               <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                 <div className="space-y-1">
@@ -531,7 +561,6 @@ function SettingsPage() {
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="jane.doe@example.com"
                             required
-                            className="h-10 px-3 rounded-xl bg-background border border-border/40 focus:ring-primary/20"
                           />
                           {inviteFieldErrors.email && (
                             <p className="text-xs font-medium text-destructive">{inviteFieldErrors.email}</p>
@@ -540,16 +569,16 @@ function SettingsPage() {
 
                         <div className="space-y-2">
                           <Label htmlFor="role" className="text-xs font-semibold">Role</Label>
-                          <select
-                            id="role"
-                            value={role}
-                            onChange={(e) => setRole(e.target.value as any)}
-                            className="flex h-10 w-full rounded-xl border border-border/40 bg-background px-3 py-2 text-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                          >
-                            <option value="viewer">Viewer</option>
-                            <option value="editor">Editor</option>
-                            <option value="admin">Admin</option>
-                          </select>
+                          <Select value={role} onValueChange={(val: any) => setRole(val)}>
+                            <SelectTrigger id="role" className="w-full">
+                              <SelectValue placeholder="Select a role" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="viewer">Viewer</SelectItem>
+                              <SelectItem value="editor">Editor</SelectItem>
+                              <SelectItem value="admin">Admin</SelectItem>
+                            </SelectContent>
+                          </Select>
                         </div>
 
                         {inviteFormError && (
@@ -613,8 +642,10 @@ function SettingsPage() {
                         <TableRow>
                           <TableHead className="w-[280px]">Member</TableHead>
                           <TableHead>Email</TableHead>
-                          <TableHead className="w-[150px]">Role</TableHead>
                           <TableHead className="w-[180px]">Joined Date</TableHead>
+                          {can("manage_members") && (
+                            <TableHead className="w-[120px] text-right">Actions</TableHead>
+                          )}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -638,11 +669,24 @@ function SettingsPage() {
                                   </AvatarFallback>
                                 </Avatar>
                                 <div className="flex flex-col">
-                                  <span className="text-sm font-semibold flex items-center gap-1.5">
+                                  <span className="text-sm font-semibold flex items-center gap-1.5 flex-wrap">
                                     {fullName}
+                                    <span className={cn(
+                                      "text-[10px] tracking-wider px-1.5 py-0.5 border font-bold rounded-full uppercase flex items-center gap-1 shrink-0 scale-90",
+                                      member.role === "owner" ? "bg-amber-500/10 text-amber-500 border-amber-500/20" :
+                                        member.role === "admin" ? "bg-blue-500/10 text-blue-500 border-blue-500/20" :
+                                          member.role === "editor" ? "bg-emerald-500/10 text-emerald-500 border-emerald-500/20" :
+                                            "bg-muted/10 text-muted-foreground border-muted-foreground/20"
+                                    )}>
+                                      <ShieldCheck className={cn(
+                                        "size-3",
+                                        member.role === "owner" && "animate-pulse"
+                                      )} />
+                                      <span>{member.role}</span>
+                                    </span>
                                     {isSelf && (
-                                      <span className="text-[10px] tracking-wider px-1.5 py-0.5 border border-primary/20 text-primary font-bold rounded-full bg-primary/5 uppercase scale-90">
-                                        You
+                                      <span className="text-[10px] font-medium text-muted-foreground shrink-0">
+                                        (You)
                                       </span>
                                     )}
                                   </span>
@@ -651,117 +695,24 @@ function SettingsPage() {
                               <TableCell className="text-muted-foreground text-sm">
                                 {member.email}
                               </TableCell>
-                              <TableCell>
-                                <div className="flex items-center gap-1.5 text-sm font-semibold capitalize">
-                                  <ShieldCheck className={cn(
-                                    "size-4",
-                                    member.role === "owner" ? "text-amber-500 animate-pulse" :
-                                      member.role === "admin" ? "text-blue-500" :
-                                        member.role === "editor" ? "text-emerald-500" : "text-muted-foreground/80"
-                                  )} />
-                                  <span className={cn(
-                                    member.role === "owner" ? "text-amber-500 font-bold" :
-                                      member.role === "admin" ? "text-blue-600" :
-                                        member.role === "editor" ? "text-emerald-600" : "text-muted-foreground"
-                                  )}>{member.role}</span>
-                                </div>
-                              </TableCell>
                               <TableCell className="text-muted-foreground text-sm">
                                 {joinedDate}
                               </TableCell>
-                            </TableRow>
-                          )
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-
-            {/* Pending Invitations Card */}
-            <Card className="shadow-md bg-card/60 backdrop-blur-md mt-6 pb-0">
-              <CardHeader>
-                <div className="space-y-1">
-                  <CardTitle className="text-lg">
-                    Pending Invitations
-                  </CardTitle>
-                  <CardDescription>
-                    Invitations that have been sent but are not yet accepted by the invitees.
-                  </CardDescription>
-                </div>
-              </CardHeader>
-              <CardContent className="p-0">
-                {pendingInvitations === undefined ? (
-                  <div className="h-24 flex items-center justify-center">
-                    <Loader2 className="size-6 animate-spin text-primary" />
-                  </div>
-                ) : pendingInvitations.length === 0 ? (
-                  <div className="p-6 text-center text-sm text-muted-foreground">
-                    No pending invitations.
-                  </div>
-                ) : (
-                  <div className="overflow-hidden border-t">
-                    <Table>
-                      <TableHeader className="bg-muted/10">
-                        <TableRow>
-                          <TableHead>Email Address</TableHead>
-                          <TableHead className="w-[120px]">Role</TableHead>
-                          <TableHead className="w-[120px]">Status</TableHead>
-                          <TableHead className="w-[180px]">Expires</TableHead>
-                          {can("manage_invitations") && <TableHead className="w-[180px] text-right">Actions</TableHead>}
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {pendingInvitations.map((inv) => {
-                          const expiresDate = new Date(inv.expiresAt).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "short",
-                            day: "numeric",
-                          })
-                          const isExpired = inv.status === "expired"
-
-                          return (
-                            <TableRow key={inv._id} className="hover:bg-muted/10 transition-colors">
-                              <TableCell className="font-semibold text-sm">
-                                {inv.email}
-                              </TableCell>
-                              <TableCell className="capitalize text-sm text-muted-foreground">
-                                {inv.role}
-                              </TableCell>
-                              <TableCell>
-                                <span className={cn(
-                                  "px-2 py-0.5 text-[10px] font-bold rounded-full uppercase tracking-wider border",
-                                  isExpired
-                                    ? "bg-destructive/5 text-destructive border-destructive/20"
-                                    : "bg-amber-500/5 text-amber-500 border-amber-500/20"
-                                )}>
-                                  {inv.status}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-sm text-muted-foreground">
-                                {expiresDate}
-                              </TableCell>
-                              {can("manage_invitations") && (
-                                <TableCell className="text-right space-x-1.5">
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={resendingId === inv._id || revokingId === inv._id}
-                                    onClick={() => handleResendInvite(inv._id, inv.email)}
-                                    className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-muted/10 text-muted-foreground hover:text-foreground"
-                                  >
-                                    {resendingId === inv._id ? "Resending..." : "Resend"}
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    disabled={resendingId === inv._id || revokingId === inv._id}
-                                    onClick={() => handleRevokeInvite(inv._id, inv.email)}
-                                    className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-destructive/10 text-destructive"
-                                  >
-                                    {revokingId === inv._id ? "Revoking..." : "Revoke"}
-                                  </Button>
+                              {can("manage_members") && (
+                                <TableCell className="text-right">
+                                  {!isSelf && member.role !== "owner" ? (
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={removingMemberId === member._id}
+                                      onClick={() => handleRemoveMember(member._id, fullName)}
+                                      className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-destructive/10 text-destructive"
+                                    >
+                                      {removingMemberId === member._id ? "Removing..." : "Remove"}
+                                    </Button>
+                                  ) : (
+                                    <span className="text-xs text-muted-foreground">-</span>
+                                  )}
                                 </TableCell>
                               )}
                             </TableRow>
@@ -773,6 +724,103 @@ function SettingsPage() {
                 )}
               </CardContent>
             </Card>
+
+            {/* Pending Invitations Card */}
+            {(pendingInvitations === undefined || pendingInvitations.length > 0) && (
+              <Guard permission="manage_invitations">
+                <Card className="shadow-md bg-card/60 backdrop-blur-md mt-6 pb-0">
+                  <CardHeader>
+                    <div className="space-y-1">
+                      <CardTitle className="text-lg">
+                        Pending Invitations
+                      </CardTitle>
+                      <CardDescription>
+                        Invitations that have been sent but are not yet accepted by the invitees.
+                      </CardDescription>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-0">
+                    {pendingInvitations === undefined ? (
+                      <div className="h-24 flex items-center justify-center">
+                        <Loader2 className="size-6 animate-spin text-primary" />
+                      </div>
+                    ) : pendingInvitations.length === 0 ? (
+                      <div className="p-6 text-center text-sm text-muted-foreground">
+                        No pending invitations.
+                      </div>
+                    ) : (
+                      <div className="overflow-hidden border-t">
+                        <Table>
+                          <TableHeader className="bg-muted/10">
+                            <TableRow>
+                              <TableHead>Email Address</TableHead>
+                              <TableHead className="w-[120px]">Role</TableHead>
+                              <TableHead className="w-[120px]">Status</TableHead>
+                              <TableHead className="w-[180px]">Expires</TableHead>
+                              <TableHead className="w-[180px] text-right">Actions</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {pendingInvitations.map((inv) => {
+                              const expiresDate = new Date(inv.expiresAt).toLocaleDateString("en-US", {
+                                year: "numeric",
+                                month: "short",
+                                day: "numeric",
+                              })
+                              const isExpired = inv.status === "expired"
+
+                              return (
+                                <TableRow key={inv._id} className="hover:bg-muted/10 transition-colors">
+                                  <TableCell className="font-semibold text-sm">
+                                    {inv.email}
+                                  </TableCell>
+                                  <TableCell className="capitalize text-sm text-muted-foreground">
+                                    {inv.role}
+                                  </TableCell>
+                                  <TableCell>
+                                    <span className={cn(
+                                      "px-2 py-0.5 text-[10px] font-bold rounded-full uppercase tracking-wider border",
+                                      isExpired
+                                        ? "bg-destructive/5 text-destructive border-destructive/20"
+                                        : "bg-amber-500/5 text-amber-500 border-amber-500/20"
+                                    )}>
+                                      {inv.status}
+                                    </span>
+                                  </TableCell>
+                                  <TableCell className="text-sm text-muted-foreground">
+                                    {expiresDate}
+                                  </TableCell>
+                                  <TableCell className="text-right space-x-1.5">
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={resendingId === inv._id || revokingId === inv._id}
+                                      onClick={() => handleResendInvite(inv._id, inv.email)}
+                                      className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-muted/10 text-muted-foreground hover:text-foreground"
+                                    >
+                                      {resendingId === inv._id ? "Resending..." : "Resend"}
+                                    </Button>
+                                    <Button
+                                      variant="ghost"
+                                      size="sm"
+                                      disabled={resendingId === inv._id || revokingId === inv._id}
+                                      onClick={() => handleRevokeInvite(inv._id, inv.email)}
+                                      className="h-8 px-2.5 rounded-lg text-xs font-semibold cursor-pointer hover:bg-destructive/10 text-destructive"
+                                    >
+                                      {revokingId === inv._id ? "Revoking..." : "Revoke"}
+                                    </Button>
+                                  </TableCell>
+                                </TableRow>
+                              )
+                            })}
+                          </TableBody>
+                        </Table>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              </Guard>
+            )}
           </TabsContent>
 
           {/* -------------------- BILLING SETTINGS -------------------- */}
@@ -796,12 +844,14 @@ function SettingsPage() {
               </Card>
             ) : (
               <div className="space-y-6">
-                {billingDetails.billingRecord.tokenBalance <= 0 && (
-                  <PlanLimitBanner
-                    title="AI Credit Tokens Pool Depleted"
-                    description="Your organization has used up all available AI credit tokens. Upgrade your workspace plan or purchase a one-time token booster add-on bundle to resume using AI features."
-                  />
-                )}
+                <Guard permission="manage_billing">
+                  {billingDetails.billingRecord.tokenBalance <= 0 && (
+                    <PlanLimitBanner
+                      title="AI Credit Tokens Pool Depleted"
+                      description="Your organization has used up all available AI credit tokens. Upgrade your workspace plan or purchase a one-time token booster add-on bundle to resume using AI features."
+                    />
+                  )}
+                </Guard>
                 {/* 1. Plan Overview & Progress Metrics */}
                 <Card className="bg-card/60 backdrop-blur-md shadow-md pb-6 gap-0">
                   <CardHeader className="border-b border-border/20 bg-muted/5 pb-0">
@@ -953,125 +1003,122 @@ function SettingsPage() {
                 </Card>
 
                 {/* 2. Tier Selection Grid */}
-                <div id="plans-comparison-grid" className="space-y-3 pt-4">
-                  <div className="space-y-1">
-                    <h3 className="text-xl font-bold tracking-tight text-foreground">Available Workspace Tiers</h3>
-                    <p className="text-xs text-muted-foreground">
-                      Upgrade to unlock additional seats, advanced analytics dashboards, custom service SLAs, and large AI credit allocations.
-                    </p>
-                  </div>
+                <Guard permission="manage_billing">
+                  <div id="plans-comparison-grid" className="space-y-3 pt-4">
+                    <div className="space-y-1">
+                      <h3 className="text-xl font-bold tracking-tight text-foreground">Available Workspace Tiers</h3>
+                      <p className="text-xs text-muted-foreground">
+                        Upgrade to unlock additional seats, advanced analytics dashboards, custom service SLAs, and large AI credit allocations.
+                      </p>
+                    </div>
 
-                  <div className="grid gap-6 md:grid-cols-3">
-                    {Object.values(billingDetails.availablePlans).map((availablePlan) => {
-                      const isActive = billingDetails.billingRecord.planId === availablePlan.id
-                      const isChanging = changingPlanId === availablePlan.id
+                    <div className="grid gap-6 md:grid-cols-3">
+                      {Object.values(billingDetails.availablePlans).map((availablePlan) => {
+                        const isActive = billingDetails.billingRecord.planId === availablePlan.id
+                        const isChanging = changingPlanId === availablePlan.id
 
-                      return (
-                        <Card
-                          key={availablePlan.id}
-                          className={cn(
-                            "relative overflow-hidden bg-card/40 backdrop-blur-md transition-all duration-300 flex flex-col justify-between hover:shadow-xl hover:translate-y-[-2px]",
-                            isActive && "shadow-md ring-1 ring-primary/20 bg-primary/[0.01]",
-                            availablePlan.id === "pro" && !isActive && ""
-                          )}
-                        >
-                          {availablePlan.id === "pro" && (
-                            <div className="absolute top-0 right-0">
-                              <span className="text-[9px] font-extrabold uppercase tracking-wider text-white bg-indigo-500 border-l border-b border-indigo-600 rounded-bl-xl px-3 py-1 shadow-sm">
-                                Recommended
-                              </span>
-                            </div>
-                          )}
-
-                          <CardHeader className="pb-4">
-                            <CardTitle className="text-base font-bold flex items-center gap-1.5">
-                              <span>{availablePlan.name}</span>
-                            </CardTitle>
-                            <div className="mt-2 flex items-baseline gap-1">
-                              <span className="text-3xl font-extrabold text-foreground">${availablePlan.priceMonthly}</span>
-                              <span className="text-xs text-muted-foreground font-semibold">/ month</span>
-                            </div>
-                          </CardHeader>
-
-                          <CardContent className="space-y-4 flex-1">
-                            <div className="border-t border-border/20 pt-4 space-y-2.5">
-                              <div className="flex items-start gap-2 text-xs">
-                                <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                                <span className="text-muted-foreground">
-                                  Up to{" "}
-                                  <strong className="font-semibold text-foreground/80">
-                                    {availablePlan.features.maxUsers === 9999 ? "Unlimited" : availablePlan.features.maxUsers}
-                                  </strong>{" "}
-                                  Seats Capacity
+                        return (
+                          <Card
+                            key={availablePlan.id}
+                            className={cn(
+                              "relative overflow-hidden bg-card/40 backdrop-blur-md transition-all duration-300 flex flex-col justify-between hover:shadow-xl hover:translate-y-[-2px] pb-0",
+                              isActive && "shadow-md ring-1 ring-primary/20 bg-primary/[0.01]",
+                              availablePlan.id === "pro" && !isActive && ""
+                            )}
+                          >
+                            {availablePlan.id === "pro" && (
+                              <div className="absolute top-0 right-0">
+                                <span className="text-[9px] font-extrabold uppercase tracking-wider text-white bg-indigo-500 border-l border-b border-indigo-600 rounded-bl-xl px-3 py-1 shadow-sm">
+                                  Recommended
                                 </span>
                               </div>
-                              <div className="flex items-start gap-2 text-xs">
-                                <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                                <span className="text-muted-foreground">
-                                  <strong className="font-semibold text-foreground/80">
-                                    {availablePlan.includedTokens.toLocaleString()}
-                                  </strong>{" "}
-                                  Monthly AI Tokens Included
-                                </span>
+                            )}
+
+                            <CardHeader className="pb-4">
+                              <CardTitle className="text-base font-bold flex items-center gap-1.5">
+                                <span>{availablePlan.name}</span>
+                              </CardTitle>
+                              <div className="mt-2 flex items-baseline gap-1">
+                                <span className="text-3xl font-extrabold text-foreground">${availablePlan.priceMonthly}</span>
+                                <span className="text-xs text-muted-foreground font-semibold">/ month</span>
                               </div>
-                              <div className="flex items-start gap-2 text-xs">
-                                {availablePlan.features.hasAdvancedAnalytics ? (
+                            </CardHeader>
+
+                            <CardContent className="space-y-4 flex-1">
+                              <div className="border-t border-border/20 pt-4 space-y-2.5">
+                                <div className="flex items-start gap-2 text-xs">
                                   <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                                ) : (
-                                  <Lock className="size-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
-                                )}
-                                <span className={cn("text-muted-foreground", !availablePlan.features.hasAdvancedAnalytics && "text-muted-foreground/60 line-through")}>
-                                  Advanced Analytics Dashboards
-                                </span>
-                              </div>
-                              <div className="flex items-start gap-2 text-xs">
-                                {availablePlan.features.hasCustomSLA ? (
+                                  <span className="text-muted-foreground">
+                                    Up to{" "}
+                                    <strong className="font-semibold text-foreground/80">
+                                      {availablePlan.features.maxUsers === 9999 ? "Unlimited" : availablePlan.features.maxUsers}
+                                    </strong>{" "}
+                                    Seats Capacity
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2 text-xs">
                                   <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
-                                ) : (
-                                  <Lock className="size-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
-                                )}
-                                <span className={cn("text-muted-foreground", !availablePlan.features.hasCustomSLA && "text-muted-foreground/60 line-through")}>
-                                  Custom SLA & Priority Channels
-                                </span>
+                                  <span className="text-muted-foreground">
+                                    <strong className="font-semibold text-foreground/80">
+                                      {availablePlan.includedTokens.toLocaleString()}
+                                    </strong>{" "}
+                                    Monthly AI Tokens Included
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2 text-xs">
+                                  {availablePlan.features.hasAdvancedAnalytics ? (
+                                    <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                                  ) : (
+                                    <Lock className="size-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
+                                  )}
+                                  <span className={cn("text-muted-foreground", !availablePlan.features.hasAdvancedAnalytics && "text-muted-foreground/60 line-through")}>
+                                    Advanced Analytics Dashboards
+                                  </span>
+                                </div>
+                                <div className="flex items-start gap-2 text-xs">
+                                  {availablePlan.features.hasCustomSLA ? (
+                                    <Check className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                                  ) : (
+                                    <Lock className="size-3.5 text-muted-foreground/60 shrink-0 mt-0.5" />
+                                  )}
+                                  <span className={cn("text-muted-foreground", !availablePlan.features.hasCustomSLA && "text-muted-foreground/60 line-through")}>
+                                    Custom SLA & Priority Channels
+                                  </span>
+                                </div>
                               </div>
-                            </div>
-                          </CardContent>
+                            </CardContent>
 
-                          <CardFooter className="pt-2 pb-6 px-6">
-                            <Button
-                              onClick={() => handleUpgradePlan(availablePlan.id)}
-                              disabled={isActive || isChanging || !can("manage_billing")}
-                              variant={isActive ? "outline" : availablePlan.id === "pro" ? "default" : "secondary"}
-                              className={cn(
-                                "w-full h-9 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-xs transition-all",
-                                isActive && "border-emerald-500/20 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400 font-bold hover:bg-emerald-500/10 hover:text-emerald-700"
-                              )}
-                            >
-                              {isChanging ? (
-                                <>
-                                  <Loader2 className="size-3.5 animate-spin" />
-                                  <span>Upgrading...</span>
-                                </>
-                              ) : isActive ? (
-                                <>
-                                  <Check className="size-3.5" />
-                                  <span>Active Tier</span>
-                                </>
-                              ) : !can("manage_billing") ? (
-                                <>
-                                  <Lock className="size-3.5" />
-                                  <span>Switch Plan (Restricted)</span>
-                                </>
-                              ) : (
-                                <span>Switch to {availablePlan.name}</span>
-                              )}
-                            </Button>
-                          </CardFooter>
-                        </Card>
-                      )
-                    })}
+                            <CardFooter className="pt-2 pb-6 px-6">
+                              <Button
+                                onClick={() => handleUpgradePlan(availablePlan.id)}
+                                disabled={isActive || isChanging}
+                                variant={isActive ? "outline" : availablePlan.id === "pro" ? "default" : "secondary"}
+                                className={cn(
+                                  "w-full h-9 rounded-xl flex items-center justify-center gap-1.5 font-semibold text-xs transition-all",
+                                  isActive && "border-emerald-500/20 bg-emerald-500/5 text-emerald-600 dark:text-emerald-400 font-bold hover:bg-emerald-500/10 hover:text-emerald-700"
+                                )}
+                              >
+                                {isChanging ? (
+                                  <>
+                                    <Loader2 className="size-3.5 animate-spin" />
+                                    <span>Upgrading...</span>
+                                  </>
+                                ) : isActive ? (
+                                  <>
+                                    <Check className="size-3.5" />
+                                    <span>Active Tier</span>
+                                  </>
+                                ) : (
+                                  <span>Switch to {availablePlan.name}</span>
+                                )}
+                              </Button>
+                            </CardFooter>
+                          </Card>
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
+                </Guard>
 
                 {/* Multi-step token upgrade modal */}
                 <Dialog
@@ -1110,29 +1157,24 @@ function SettingsPage() {
                               key={pack.id}
                               onClick={() => setSelectedPack(pack)}
                               className={cn(
-                                "group relative flex items-center justify-between p-4 rounded-2xl border border-border/40 bg-card/40 cursor-pointer transition-all duration-200 hover:shadow-md hover:border-indigo-500/30 hover:bg-indigo-500/[0.02]",
-                                selectedPack?.id === pack.id ? "border-indigo-500 shadow-md ring-1 ring-indigo-500/30 bg-indigo-500/[0.04]" : ""
+                                "relative flex items-center justify-between p-4 rounded-xl border border-border/40 bg-card/40 cursor-pointer hover:bg-muted/50",
+                                selectedPack?.id === pack.id ? "border-primary bg-primary/5 ring-1 ring-primary/30" : ""
                               )}
                             >
                               {pack.badge && (
-                                <span className="absolute top-0 right-4 translate-y-[-50%] text-[8px] font-extrabold uppercase tracking-wider text-white bg-indigo-500 px-2 py-0.5 rounded-full shadow-sm">
+                                <span className="absolute -top-2.5 right-4 text-[8px] font-bold uppercase tracking-wider text-primary-foreground bg-primary px-2 py-0.5 rounded-full">
                                   {pack.badge}
                                 </span>
                               )}
-                              <div className="space-y-1">
-                                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground/80 group-hover:text-indigo-500 transition-colors">
-                                  {pack.name}
-                                </p>
-                                <p className="text-lg font-black text-foreground">
-                                  +{pack.tokens.toLocaleString()}{" "}
-                                  <span className="text-xs font-normal text-muted-foreground">Credits</span>
+                              <div>
+                                <p className="font-semibold text-foreground">
+                                  {pack.tokens.toLocaleString()} Credits
                                 </p>
                               </div>
                               <div className="text-right">
-                                <p className="text-xl font-black text-indigo-600 dark:text-indigo-400">
+                                <p className="font-semibold text-foreground">
                                   ${pack.price}
                                 </p>
-                                <p className="text-[10px] text-muted-foreground">one-time</p>
                               </div>
                             </div>
                           ))}
@@ -1299,61 +1341,67 @@ function SettingsPage() {
             )}
           </TabsContent>
 
-          {/* -------------------- OTHER SETTINGS (COMING SOON) -------------------- */}
-          <TabsContent value="other">
-            <Card className="relative overflow-hidden bg-card/60 backdrop-blur-md shadow-md">
-              <CardHeader className="border-b bg-muted/5">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-lg flex items-center gap-2">
-                    <span>Advanced Settings</span>
-                  </CardTitle>
-                  <div className="px-2.5 py-1 text-xs font-semibold rounded-full bg-primary/10 text-primary border border-primary/20 flex items-center gap-1">
-                    <Sparkles className="size-3" />
-                    <span>Coming Soon</span>
-                  </div>
-                </div>
-                <CardDescription>
-                  Manage API configurations, developer webhooks, and granular security policies.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-6 pt-6">
-                {/* Feature placeholder grid */}
-                <div className="grid gap-4 sm:grid-cols-2">
-                  {[
-                    {
-                      title: "API Keys",
-                      desc: "Generate secret tokens to interact programmatically with your maintenance inbox API.",
-                    },
-                    {
-                      title: "Webhooks",
-                      desc: "Deliver real-time payloads to external endpoints whenever ticket statuses transition.",
-                    },
-                    {
-                      title: "SSO & SAML Security",
-                      desc: "Enforce strict single-sign-on requirements for enterprise members.",
-                    },
-                    {
-                      title: "Audit Logs",
-                      desc: "Trace all actions, invitations, vendor assignments, and data modifications.",
-                    },
-                  ].map((item, idx) => (
-                    <div key={idx} className="p-4 border rounded-2xl bg-muted/15 flex flex-col gap-1.5 opacity-70 relative group">
-                      <div className="absolute top-3 right-3 opacity-20 group-hover:opacity-40 transition-opacity">
-                        <Lock className="size-4" />
-                      </div>
-                      <div className="text-sm font-semibold text-foreground">{item.title}</div>
-                      <div className="text-xs text-muted-foreground leading-normal">{item.desc}</div>
-                    </div>
-                  ))}
-                </div>
-              </CardContent>
-              <CardFooter className="border-t bg-muted/10 px-6 py-4 text-center text-xs text-muted-foreground rounded-b-2xl flex justify-center">
-                <span>Have advanced integration needs? Reach out to our developer support team.</span>
-              </CardFooter>
-            </Card>
-          </TabsContent>
+
         </div>
       </Tabs>
+
+      {/* Revoke Invitation Confirmation Modal */}
+      <Dialog open={revokeConfirmOpen} onOpenChange={setRevokeConfirmOpen}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Revoke Invitation</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to revoke the invitation for <span className="font-semibold text-foreground">{revokeConfirmData?.email}</span>?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setRevokeConfirmOpen(false)}
+              className="rounded-lg"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmRevokeInvite}
+              disabled={revokingId !== null}
+              className="rounded-lg"
+            >
+              {revokingId ? "Revoking..." : "Revoke"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove Member Confirmation Modal */}
+      <Dialog open={removeConfirmOpen} onOpenChange={setRemoveConfirmOpen}>
+        <DialogContent className="rounded-2xl">
+          <DialogHeader>
+            <DialogTitle>Remove Team Member</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to remove <span className="font-semibold text-foreground">{removeConfirmData?.name}</span> from the organization?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setRemoveConfirmOpen(false)}
+              className="rounded-lg"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmRemoveMember}
+              disabled={removingMemberId !== null}
+              className="rounded-lg"
+            >
+              {removingMemberId ? "Removing..." : "Remove"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

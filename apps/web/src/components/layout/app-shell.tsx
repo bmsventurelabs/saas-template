@@ -19,7 +19,7 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset>
+      <SidebarInset className="h-svh overflow-hidden">
         <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center justify-between border-b border-border/40 bg-background/80 px-6 backdrop-blur-md transition-all duration-200">
           <div className="flex h-full items-center gap-4">
             <SidebarTrigger className="-ml-1 cursor-pointer transition-transform duration-200 hover:scale-105 active:scale-95" />
@@ -32,7 +32,7 @@ export function AppShell({ children }: { children?: React.ReactNode }) {
             <UserNav />
           </div>
         </header>
-        <main className="flex-1 overflow-auto p-4 md:p-6 bg-background/50">
+        <main className="flex-1 overflow-y-auto p-4 md:p-6 bg-background/50">
           {children ? children : <Outlet />}
         </main>
       </SidebarInset>
